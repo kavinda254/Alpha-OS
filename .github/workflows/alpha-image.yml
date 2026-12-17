@@ -1,0 +1,36 @@
+name: Verify ALPHA installer inputs
+on:
+  push:
+    branches: [standard-2.0-fusion-hardware]
+    paths: ['.github/workflows/alpha-image.yml', 'standard/image/**']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover -s standard/tools
+          python3 -m unittest discover -s standard/power
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f0ffb64aade9b71e3e7699ddd67632341ac9518
+          path: original
+          lfs: true
+          persist-credentials: false
+      - working-directory: original
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y unrar xorriso squashfs-tools
+          unrar e -idq *.part1.rar alpha-os-standard-installer-amd64.iso
+          sha256sum -c SHA256SUMS
+          iso=alpha-os-standard-installer-amd64.iso
+          xorriso -indev "$iso" -report_el_torito plain -report_system_area plain
+          xorriso -indev "$iso" -find / -type f -exec lsdl > inventory
+          head -100 inventory
+          grep -Ei 'squashfs|rootfs|\.tar\.|initrd|grub.cfg|\.img' inventory || true
