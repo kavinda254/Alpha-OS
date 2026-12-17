@@ -1,0 +1,64 @@
+import unittest
+from unittest.mock import Mock, patch
+from tempfile import TemporaryDirectory
+from pathlib import Path
+
+import fusion
+from inspect_alpha import inventory
+
+
+class Tools(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def file(self, ext):
+        p = self.root / ("a & b." + ext)
+        p.touch()
+        return p.resolve()
+
+    def test_formats(self):
+        for ext, tool in zip(("EXE", "msi", "APK", "deb", "flatpak", "FlatpakRef"),
+                             ("wine", "wine", "waydroid", "pkexec", "flatpak", "flatpak")):
+            with self.subTest(ext=ext):
+                p = self.file(ext)
+                args = fusion.plan(p)[2]
+                self.assertEqual((args[0], args[-1]), (tool, str(p)))
+        p = self.file("AppImage")
+        self.assertEqual(fusion.plan(p)[2], [str(p)])
+
+    def test_prefix_isolation(self):
+        self.assertNotEqual(fusion.plan(self.file("exe"))[3], fusion.plan(self.file("msi"))[3])
+
+    def test_cancel(self):
+        run = Mock()
+        for ext in fusion.ROUTES:
+            with patch("fusion.os.access", return_value=True):
+                self.assertFalse(fusion.launch(self.file(ext[1:]), Mock(return_value=False), run, bool))
+        run.assert_not_called()
+
+    def test_missing(self):
+        with self.assertRaises(RuntimeError):
+            fusion.launch(self.file("apk"), None, None, lambda _: None)
+
+    def test_reject(self):
+        with self.assertRaises(ValueError):
+            fusion.plan(self.file("exe.sh"))
+
+    def test_consent(self):
+        run = Mock()
+        p = self.file("apk")
+        fusion.launch(p, Mock(return_value=True), run, bool)
+        self.assertEqual(run.call_args.args[0], ["waydroid", "app", "install", str(p)])
+        self.assertNotIn("shell", run.call_args.kwargs)
+
+    def test_disks(self):
+        disk = dict(type="disk", path="/dev/sda", size="32G", model="A")
+        part = dict(type="part", path="/dev/sda1", size="8G", fstype="ext4")
+        rows = list(inventory([dict(disk, children=[part]), dict(disk, path="/dev/nvme0n1")]))
+        self.assertEqual(len(rows), 3)
+        self.assertIn("Linux", rows[1][-1])
+        for extra in (dict(mountpoints=["/"]), dict(fstype="vfat"), dict(fstype="ntfs"),
+                      dict(fstype="crypto_LUKS"), dict(type="raid1"), dict(fstype="LVM2_member")):
+            self.assertIn("protected", next(inventory([dict(part, **extra)]))[-1])
