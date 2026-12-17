@@ -58,6 +58,24 @@ grep -q 'UEFI  y' boot.txt
 sha256sum "$out" > SHA256SUMS
 cat SHA256SUMS
 sha256sum -c SHA256SUMS
+stat -c '%n %s bytes' "$out" | tee integration.txt
+for payload in alpha/installed casper/filesystem; do
+  xorriso -osirrox on -indev "$out" -extract "/$payload.squashfs" verify.sq
+  cmp verify.sq "../original/tree/$payload.squashfs"
+  if [[ $payload == alpha/* ]]; then
+    for source in ../standard/tools/{center,fusion,inspect_alpha}.py ../standard/power/{alpha_power,zram}.py; do
+      unsquashfs -cat verify.sq "usr/share/alpha-standard/${source##*/}" | cmp - "$source"
+      echo "Verified $source" | tee -a integration.txt
+    done
+    unsquashfs -cat verify.sq usr/lib/systemd/system/alpha-zram.service | cmp - ../standard/power/alpha-zram.service
+    for app in apps hardware fusion desktop power; do
+      unsquashfs -cat verify.sq "usr/share/applications/alpha-standard-$app.desktop" | grep '^Exec=' | tee -a integration.txt
+    done
+  else
+    unsquashfs -cat verify.sq usr/sbin/casper-stop | grep 'timeout 60' | tee -a integration.txt
+  fi
+  rm verify.sq
+done
 mkdir evidence
 for mode in bios uefi; do
   args=()
