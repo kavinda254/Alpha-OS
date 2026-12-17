@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y unrar xorriso squashfs-tools qemu-system-x86 ovmf tesseract-ocr desktop-file-utils
+          sudo apt-get install -y unrar xorriso squashfs-tools qemu-system-x86 ovmf grub-pc-bin tesseract-ocr desktop-file-utils
           unrar e -idq *.part1.rar alpha-os-standard-installer-amd64.iso
           sha256sum -c SHA256SUMS
           iso=alpha-os-standard-installer-amd64.iso
@@ -41,6 +41,8 @@ jobs:
             sudo unsquashfs -no-progress -d root source.sq
             rm source.sq
             cat root/usr/lib/os-release
+            ls root/usr/lib/python3/dist-packages/gi/__init__.py root/usr/lib/*/girepository-1.0/Gtk-*.typelib || true
+            grep -nE 'squashfs|sha256|reboot' root/usr/local/bin/alpha-install || true
             grep -A4 -E '^Package: (gnome-shell|python3-gi|gir1.2-gtk-3.0|gnome-control-center|network-manager)$' root/var/lib/dpkg/status || true
             find root/usr/local root/opt -iname '*alpha*' | head -60 || true
             sudo python3 ../standard/stage.py root
@@ -49,10 +51,18 @@ jobs:
             unsquashfs -cat "$name.sq" usr/share/alpha-standard/fusion.py | cmp - ../standard/tools/fusion.py
             sudo rm -rf -- root
           done
-          xorriso -indev "$iso" -outdev "../result/$out" \
-            -map installed.sq /alpha/installed.squashfs \
-            -map filesystem.sq /casper/filesystem.squashfs \
-            -boot_image any replay -commit
+          xorriso -osirrox on -indev "$iso" -extract / tree
+          chmod -R u+w tree
+          mv installed.sq tree/alpha/installed.squashfs
+          mv filesystem.sq tree/casper/filesystem.squashfs
+          rm -f tree/boot.catalog
+          xorriso -as mkisofs -R -V ISOIMAGE -o "../result/$out" \
+            --grub2-mbr /usr/lib/grub/i386-pc/boot_hybrid.img \
+            --protective-msdos-label -hfsplus -apm-block-size 2048 \
+            -c boot.catalog -b boot/grub/i386-pc/eltorito.img \
+            -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
+            -eltorito-alt-boot -e efi.img -no-emul-boot \
+            -efi-boot-part --efi-boot-image tree
           cd ../result
           xorriso -indev "$out" -report_el_torito plain -report_system_area plain > boot.txt
           cat boot.txt
@@ -72,7 +82,7 @@ jobs:
           for mode in bios uefi; do
             args=()
             if [ "$mode" = uefi ]; then args=(-bios /usr/share/OVMF/OVMF_CODE_4M.fd); fi
-            { sleep 6; echo 'sendkey down'; sleep 4; echo "screendump evidence/$mode.ppm"; echo quit; } | qemu-system-x86_64 -m 4096 -smp 2 -nic none -display none -monitor stdio -cdrom result/*.iso -boot d "${args[@]}" >/dev/null
+            { sleep 3; echo 'sendkey down'; sleep 5; echo "screendump evidence/$mode.ppm"; echo quit; } | qemu-system-x86_64 -m 4096 -smp 2 -nic none -display none -monitor stdio -cdrom result/*.iso -boot d "${args[@]}" >/dev/null
             tesseract "evidence/$mode.ppm" stdout || true
           done
       - uses: actions/upload-artifact@v4
