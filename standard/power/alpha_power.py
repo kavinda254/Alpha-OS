@@ -3,8 +3,8 @@
 import subprocess
 import os
 
-MODES = {"power-saver": "Power Saver", "balanced": "Balanced",
-         "performance": "Performance"}
+MODES = {"power-saver": "Eco", "balanced": "Balanced",
+         "performance": "Turbo"}
 
 
 def run(*args):
@@ -35,7 +35,7 @@ def main():
     from concurrent.futures import ThreadPoolExecutor
 
     pool = ThreadPoolExecutor(max_workers=1)
-    window = Gtk.Window(title="ALPHA OS · Power")
+    window = Gtk.Window(title="ALPHA OS · Boost")
     window.set_border_width(24)
     window.set_default_size(380, 300)
     window.connect("destroy", Gtk.main_quit)
@@ -50,7 +50,7 @@ def main():
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, 600)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     window.add(box)
-    heading = Gtk.Label(label="Power mode", name="heading")
+    heading = Gtk.Label(label="ALPHA Boost", name="heading")
     box.add(heading)
     status = Gtk.Label(wrap=True, max_width_chars=42, selectable=True)
     box.add(status)

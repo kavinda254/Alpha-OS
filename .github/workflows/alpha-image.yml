@@ -1,0 +1,45 @@
+name: ALPHA Standard 2.0 candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [standard-2.0-development]
+    paths: ['standard/**', '.github/workflows/alpha-image.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash standard/test.sh
+          test "$(df -BG . | awk 'NR==2{print int($4)}')" -ge 31
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f0ffb64aade9b71e3e7699ddd67632341ac9518
+          path: original
+          lfs: true
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y unrar xorriso squashfs-tools qemu-system-x86 ovmf grub-pc-bin tesseract-ocr desktop-file-utils python3-gi gir1.2-gtk-3.0 xvfb xauth
+          xvfb-run -a /usr/bin/python3 -B standard/smoke.py
+          bash standard/build.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot-evidence
+          path: result/evidence/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALPHA-OS-Standard-2.0-candidate
+          path: |
+            result/*.iso
+            result/SHA256SUMS
+            result/boot.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

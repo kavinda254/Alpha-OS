@@ -1,0 +1,14 @@
+[Unit]
+Description=ALPHA Boost compressed swap on systems with up to 4 GiB RAM
+ConditionVirtualization=!container
+ConditionPathExists=!/sys/block/zram0
+ConditionPathExists=!/usr/lib/systemd/system-generators/zram-generator
+ConditionPathExists=!/usr/lib/systemd/system/zramswap.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/share/alpha-standard/zram.py
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

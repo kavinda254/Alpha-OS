@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Run in a clean checkout, with the pinned LFS checkout in original/.
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+epoch=$(git log -1 --format=%ct)
+cd original
+[[ $(git rev-parse HEAD) == 7f0ffb64aade9b71e3e7699ddd67632341ac9518 ]]
+(( $(df -PB1 . | awk 'NR==2{print $4}') >= 24*1024**3 )) || {
+  echo 'Need 24 GiB free after LFS checkout' >&2
+  exit 1
+}
+iso=alpha-os-standard-installer-amd64.iso
+out=ALPHA-OS-Standard-2.0-amd64.iso
+mkdir ../result tree
+[[ ! -e "$iso" ]]
+unrar e -idq -o- *.part1.rar "$iso"
+sha256sum -c SHA256SUMS
+xorriso -osirrox on -indev "$iso" -extract / tree
+chmod -R u+w tree
+for path in alpha/installed casper/filesystem; do
+  image=tree/$path.squashfs
+  [[ ! -e root ]]
+  sudo unsquashfs -no-progress -d root "$image"
+  sudo python3 ../standard/stage.py root "${path##*/}"
+  if [[ $path == alpha/* ]]; then
+    desktop-file-validate root/usr/share/applications/alpha-standard-*.desktop
+  else
+    sh -n root/usr/sbin/casper-stop
+  fi
+  sudo mksquashfs root candidate.sq -noappend -no-progress -comp zstd -b 1M -processors 3 -all-time "$epoch" -mkfs-time "$epoch"
+  sudo chown "$(id -u)" candidate.sq
+  if [[ $path == alpha/* ]]; then
+    unsquashfs -cat candidate.sq usr/share/alpha-standard/fusion.py | cmp - ../standard/tools/fusion.py
+  else
+    unsquashfs -cat candidate.sq usr/sbin/casper-stop | grep 'timeout 60'
+  fi
+  mv candidate.sq "$image"
+  sudo rm -rf -- root
+done
+if [[ -f tree/md5sum.txt ]]; then
+  (cd tree && find . -type f ! -name md5sum.txt ! -name boot.catalog ! -name eltorito.img -print0 | sort -z | xargs -0 md5sum >md5sum.txt)
+fi
+rm -f tree/boot.catalog
+export SOURCE_DATE_EPOCH=$epoch
+find tree -exec touch -h -d "@$epoch" {} +
+xorriso -as mkisofs -R -V ISOIMAGE -o "../result/$out" \
+  --grub2-mbr /usr/lib/grub/i386-pc/boot_hybrid.img \
+  --protective-msdos-label -hfsplus -apm-block-size 2048 \
+  -c boot.catalog -b boot/grub/i386-pc/eltorito.img \
+  -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
+  -eltorito-alt-boot -e efi.img -no-emul-boot \
+  -efi-boot-part --efi-boot-image tree
+cd ../result
+xorriso -indev "$out" -report_el_torito plain -report_system_area plain > boot.txt
+cat boot.txt
+grep -q 'BIOS  y' boot.txt
+grep -q 'UEFI  y' boot.txt
+sha256sum "$out" > SHA256SUMS
+cat SHA256SUMS
+sha256sum -c SHA256SUMS
+mkdir evidence
+for mode in bios uefi; do
+  args=()
+  cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
+  if [ "$mode" = uefi ]; then args=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd); fi
+  { sleep 5; echo 'sendkey down'; sleep 6; echo "screendump evidence/$mode.ppm"; echo quit; } | timeout 60 qemu-system-x86_64 -m 4096 -smp 2 -nic none -display none -monitor stdio -cdrom "$out" -boot d "${args[@]}" >/dev/null
+  tesseract "evidence/$mode.ppm" stdout --psm 11 > "evidence/$mode.txt"
+  grep -Ei "ALPHA|Try.*desktop|Install.*OS" "evidence/$mode.txt"
+done

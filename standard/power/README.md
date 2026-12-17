@@ -14,6 +14,9 @@ reported value independently with `powerprofilesctl get`. Restore the
 original mode. Refresh after changing settings elsewhere or after an error.
 Performance may be unavailable on older hardware.
 
-Image integration still requires the installer build source. Install the
-script under /usr/lib/alpha-os/ and register a desktop entry invoking
-/usr/bin/python3 /usr/lib/alpha-os/alpha_power.py when staging the image.
+The staged desktop provides Boost. Eco maps to power-saver and Turbo to
+performance. The optional alpha-zram.service is disabled by default.
+In a disposable 4 GiB VM without another swap manager, use
+`sudo systemctl start alpha-zram` and verify with `swapon --show`.
+Expect a new zram swap device with capacity half of detected memory.
+Reboot the VM to clear the trial. Never test on a host with existing ZRAM.
