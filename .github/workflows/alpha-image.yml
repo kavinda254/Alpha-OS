@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [standard-2.0-development]
-    paths: ['standard/**', '.github/workflows/alpha-image.yml']
+    paths: ['native-apps/**', 'standard/**', '.github/workflows/alpha-image.yml']
 permissions:
   contents: read
 jobs:
@@ -25,8 +25,9 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y qt6-base-dev qt6-declarative-dev unrar xorriso squashfs-tools qemu-system-x86 ovmf grub-pc-bin tesseract-ocr desktop-file-utils python3-gi gir1.2-gtk-3.0 xvfb xauth
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev unrar xorriso squashfs-tools qemu-system-x86 ovmf grub-pc-bin tesseract-ocr desktop-file-utils python3-gi gir1.2-gtk-3.0 xvfb xauth dbus-x11 python3-gi-cairo python3-psutil gir1.2-adw-1 gir1.2-vte-3.91
           bash standard/test.sh
+          bash native-apps/tests/smoke.sh
           xvfb-run -a /usr/bin/python3 -B standard/smoke.py
           df -h .
           bash standard/build.sh
@@ -40,6 +41,7 @@ jobs:
           name: ALPHA-OS-Standard-2.0-candidate
           path: |
             result/*.iso
+            result/*.deb
             result/SHA256SUMS
             result/boot.txt
             result/integration.txt

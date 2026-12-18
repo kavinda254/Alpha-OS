@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Files
+Exec=/usr/bin/python3 -B /usr/lib/alpha-native/files.py
+Icon=org.alpha.Files
+Terminal=false
+Categories=System;
+StartupNotify=true

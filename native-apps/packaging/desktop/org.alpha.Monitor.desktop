@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Monitor
+Exec=/usr/bin/python3 -B /usr/lib/alpha-native/monitor.py
+Icon=org.alpha.Monitor
+Terminal=false
+Categories=System;
+StartupNotify=true

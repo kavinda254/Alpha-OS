@@ -11,6 +11,13 @@ for file in "$app"/{engine,experience}.py "$ext"/alpha-island@alpha-os/{extensio
   cmp "$file" "$src/${file##*/}"
   echo "Verified $file"
 done
+for source in ../native-apps/alpha-native/*.py; do
+  unsquashfs -cat verify.sq "usr/lib/alpha-native/${source##*/}" | cmp - "$source"
+  echo "Verified $source"
+done
+for source in ../native-apps/packaging/desktop/*.desktop; do
+  unsquashfs -cat verify.sq "usr/share/applications/${source##*/}" | cmp - "$source"
+done
 for page in Island Motion Spaces Connect Shield Recovery Search Themes; do
   unsquashfs -cat verify.sq "usr/share/applications/alpha-standard-${page,,}.desktop" | grep -Fx "Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py $page"
 done
