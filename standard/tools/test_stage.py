@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from standard.stage import restart, stage
 from center import wallpaper, ACTIONS
 from fusion import android_session
@@ -43,6 +43,8 @@ class StageTests(unittest.TestCase):
         self.assertEqual([c.args[0][-2:] for c in run.call_args_list],
                          [[key, image.as_uri()] for key in ("picture-uri", "picture-uri-dark")])
 
+    @patch.dict("os.environ", WAYLAND_DISPLAY="wayland-0")
+    @patch("fusion.Path.is_file", Mock(return_value=True))
     def test_session(self):
         spawn = Mock()
         running = Mock(stdout="Session:\tRUNNING")

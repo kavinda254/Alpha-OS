@@ -20,7 +20,7 @@ class Tools(unittest.TestCase):
 
     def test_formats(self):
         for ext, tool in zip(("EXE", "msi", "APK", "deb", "flatpak", "FlatpakRef"),
-                             ("wine", "wine", "waydroid", "pkexec", "flatpak", "flatpak")):
+                             ("wine", "wine", "waydroid", "gdebi-gtk", "flatpak", "flatpak")):
             with self.subTest(ext=ext):
                 p = self.file(ext)
                 args = fusion.plan(p)[2]

@@ -15,9 +15,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          bash standard/test.sh
           df -h .
-          (( $(df -PB1 . | awk 'NR==2{print $4}') >= 31*1024**3 ))
+          (( $(df -PB1 . | awk 'NR==2{print $4}') >= 43*1024**3 ))
       - uses: actions/checkout@v4
         with:
           ref: 7f0ffb64aade9b71e3e7699ddd67632341ac9518
@@ -26,7 +25,8 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y unrar xorriso squashfs-tools qemu-system-x86 ovmf grub-pc-bin tesseract-ocr desktop-file-utils python3-gi gir1.2-gtk-3.0 xvfb xauth
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev unrar xorriso squashfs-tools qemu-system-x86 ovmf grub-pc-bin tesseract-ocr desktop-file-utils python3-gi gir1.2-gtk-3.0 xvfb xauth
+          bash standard/test.sh
           xvfb-run -a /usr/bin/python3 -B standard/smoke.py
           df -h .
           bash standard/build.sh
@@ -43,6 +43,9 @@ jobs:
             result/SHA256SUMS
             result/boot.txt
             result/integration.txt
+            result/*.tsv
+            result/*.diff
+            result/*.log
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

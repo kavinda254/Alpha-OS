@@ -12,7 +12,7 @@ ROUTES = {
     ".exe": ("Wine", "wine"),
     ".msi": ("Wine MSI", "wine"),
     ".apk": ("Waydroid", "waydroid"),
-    ".deb": ("APT", "pkexec", "/usr/bin/apt"),
+    ".deb": ("GDebi", "gdebi-gtk"),
     ".appimage": ("AppImage",),
     ".flatpak": ("Flatpak bundle", "flatpak"),
     ".flatpakref": ("Flatpak reference", "flatpak"),
@@ -34,12 +34,12 @@ def plan(file):
     elif ext == ".apk":
         args = ["waydroid", "app", "install", name]
     elif ext == ".deb":
-        args = ["pkexec", "/usr/bin/apt", "install", "--", name]
+        args = ["gdebi-gtk", name]
     elif ext == ".appimage":
         args = [name]
     else:
         flag = "--bundle" if ext == ".flatpak" else "--from"
-        args = ["flatpak", "install", "--user", flag, name]
+        args = ["flatpak", "install", "--user", "--noninteractive", flag, name]
     return label, tools, args, env
 
 
@@ -48,6 +48,11 @@ def android_session(run=subprocess.run, spawn=subprocess.Popen, sleep=time.sleep
         status = run(["waydroid", "status"], capture_output=True, text=True, timeout=5)
         return any(line.split() == ["Session:", "RUNNING"] for line in status.stdout.splitlines())
 
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        raise RuntimeError("Sign in to GNOME on Wayland to run Android apps.")
+    if not Path("/var/lib/waydroid/waydroid.cfg").is_file():
+        run(["pkexec", "/usr/bin/waydroid", "init"], check=True)
+        run(["pkexec", "/usr/bin/systemctl", "start", "waydroid-container.service"], check=True)
     if ready():
         return
     proc = spawn(["waydroid", "session", "start"], start_new_session=True,
@@ -66,20 +71,29 @@ def launch(file, confirm, run=subprocess.run, which=shutil.which):
     for tool in tools:
         if not which(tool):
             raise RuntimeError("Missing runtime: " + tool)
-    if label == "AppImage" and not os.access(args[0], os.X_OK):
-        raise RuntimeError("Review this file and grant execute permission first.")
+
     warning = {
-        "Waydroid": "Starts an initialized Waydroid session if needed. ARM-only apps may fail.",
-        "APT": "Package scripts can run as administrator.",
+        "AppImage": "Grant owner execute permission if needed and run this application.",
+        "Flatpak bundle": "Installs for this user. Missing runtimes may require a trusted remote.",
+        "Waydroid": "Initializes Android if needed and starts Waydroid. ARM-only apps may fail.",
+        "GDebi": "Package scripts can run as administrator.",
         "Flatpak reference": "May add a software source and download dependencies.",
     }.get(label, "Compatibility varies. This is not a security sandbox.")
     if not confirm(label, args[-1], warning):
         return False
+    if label == "AppImage" and not os.access(args[0], os.X_OK):
+        path = Path(args[0])
+        path.chmod((path.stat().st_mode & 0o777) | 0o100)
     if label == "Waydroid":
         android_session()
     if env:
         Path(env["WINEPREFIX"]).mkdir(mode=0o700, parents=True, exist_ok=True)
-    run(args, env={**os.environ, **env}, check=True, cwd=Path.home())
+    if label.startswith("Flatpak"):
+        result = run(args, env=os.environ.copy(), cwd=Path.home(), text=True, capture_output=True)
+        if result.returncode:
+            raise RuntimeError(result.stderr[-800:] or "Flatpak installation failed.")
+    else:
+        run(args, env={**os.environ, **env}, check=True, cwd=Path.home())
     return True
 
 
@@ -113,9 +127,11 @@ def main():
         file = picker.get_filename()
         picker.destroy()
     try:
-        launch(file, lambda label, path, note: dialog(
+        completed = launch(file, lambda label, path, note: dialog(
             "Install or run with " + label + "?", repr(path) + "\n\n" + note +
             "\nContinue only if you trust the source.", True))
+        if completed and Path(file).suffix.lower().startswith(".flatpak"):
+            dialog("Flatpak installation completed", "Open the application from the GNOME app grid.")
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         dialog("ALPHA Fusion", str(exc))
 

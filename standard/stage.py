@@ -53,6 +53,11 @@ def stage(root, kind="installed"):
             shutil.copyfile(src/name, target)
     (schemas/"gschemas.compiled").resolve().relative_to(root)
     subprocess.run(["glib-compile-schemas", str(schemas)], check=True)
+    mime_types = ("application/x-msdownload", "application/x-dosexec",
+                  "application/vnd.microsoft.portable-executable", "application/x-msi",
+                  "application/vnd.android.package-archive", "application/vnd.debian.binary-package",
+                  "application/x-deb", "application/vnd.appimage", "application/x-iso9660-appimage",
+                  "application/vnd.flatpak", "application/vnd.flatpak.ref")
     service = units/"alpha-zram.service"
     service.unlink(missing_ok=True)
     shutil.copyfile(Path(__file__).parent/"power/alpha-zram.service", service)
@@ -85,6 +90,25 @@ Icon={icon}
 Terminal=false
 Categories=System;
 """, encoding="utf8", newline="\n")
+
+
+    fusion = entries/"alpha-standard-fusion.desktop"
+    with fusion.open("a") as handle:
+        handle.write("MimeType=" + ";".join(mime_types) + ";\n")
+    defaults = root/"etc/xdg/mimeapps.list"
+    defaults.resolve().relative_to(root)
+    defaults.parent.mkdir(parents=True, exist_ok=True)
+    from configparser import ConfigParser
+    config = ConfigParser(interpolation=None, strict=False)
+    config.optionxform = str
+    config.read(defaults)
+    if not config.has_section("Default Applications"):
+        config.add_section("Default Applications")
+    for kind in mime_types:
+        config["Default Applications"][kind] = fusion.name + ";"
+    with defaults.open("w") as handle:
+        config.write(handle, space_around_delimiters=False)
+    subprocess.run(["update-desktop-database", str(entries)], check=True)
 
 
 if __name__ == "__main__":

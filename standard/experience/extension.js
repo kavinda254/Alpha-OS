@@ -44,6 +44,15 @@ export default class Island extends Extension {
             const wm = global.window_manager;
             this.connections.push([wm, wm.connect_after(signal, (_, actor) => ease(actor))]);
         }
+        this.connections.push([global.window_manager,
+            global.window_manager.connect_after('switch-workspace', () => {
+                const animation = Main.wm._workspaceAnimation;
+                if (animation?.gestureActive ||
+                    !motion.get_strv('enabled-extensions').includes('alpha-motion@alpha-os'))
+                    return;
+                for (const monitor of animation?._switchData?.monitors ?? [])
+                    monitor.get_transition('progress')?.set_progress_mode(Clutter.AnimationMode.EASE_IN_OUT_CUBIC);
+            })]);
         watch(this.settings, 'changed::progress', () => this.refresh());
         watch(this.settings, 'changed::island', () => this.refresh());
         watch(this.settings, 'changed::spaces', () => this.switchSpace());
