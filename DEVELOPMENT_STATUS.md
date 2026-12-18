@@ -2,9 +2,11 @@
 
 ## Current phase
 
-Preparation complete on `standard-2.0-development`. Added persistent contributor
-instructions and the [ALPHA Native Apps development checklist](docs/native-apps/checklist.md).
-This phase covers documentation only.
+Phase 1 research complete on `standard-2.0-development`. See the
+[upstream findings and architecture recommendation](docs/NATIVE_APPS_RESEARCH.md)
+and [development checklist](docs/native-apps/checklist.md). The recommendation
+uses Rust, GTK4 and Libadwaita with an unprivileged Linux sampler for Monitor
+and asynchronous GIO for Files. This phase changed documentation only.
 
 ## Previous checkpoint
 
