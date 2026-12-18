@@ -18,6 +18,7 @@ dependencies = [
  "futures-channel",
  "gtk4",
  "libadwaita",
+ "libc",
 ]
 
 [[package]]

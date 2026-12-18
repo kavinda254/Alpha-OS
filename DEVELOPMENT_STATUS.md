@@ -2,27 +2,39 @@
 
 ## Current phase
 
-Phase 3 adds [standalone ALPHA Monitor](native-apps/monitor/README.md) on
-`standard-2.0-development`. Its Rust GTK4/Libadwaita dashboard uses the shared
-ALPHA design system. The overview and sidebar expose live CPU, RAM, disk and
-network graphs, uptime and the process count.
+Phase 4 adds Applications and Processes to [standalone ALPHA Monitor](native-apps/monitor/README.md)
+on `standard-2.0-development`. The shared ALPHA shell now includes grouped
+application icons, an expandable process tree, live CPU and resident memory,
+sortable columns, search, and ownership, state and runtime filters.
 
-- Measurements come from Linux `/proc` and `/sys`. A single worker samples
-  every second while visible and every five seconds while minimized. Graphs
-  retain 60 seconds of readings with at most 64 samples.
-- The locked standalone build passed in a fresh Ubuntu 24.04 checkout with
-  Rust 1.85.1, GTK 4.14.5 and Libadwaita 1.5.0. All five sampler tests passed,
-  including the live procfs test. The standalone GTK test passed under
-  Xvfb and Openbox, covering live cards and graphs, wide and compact sidebar
-  navigation, slower polling while minimized and immediate sampling on restore.
+- Processes support properties, opening the executable directory, confirmed
+  SIGTERM, and nice-value changes for permitted tasks. The app runs as the
+  desktop user and protects system and session processes. Linux checks
+  scheduling authorization. The numeric priority syscall retains a narrow
+  PID-reuse window despite process identity and liveness checks.
+- The locked standalone build and nine non-graphical tests passed in a fresh
+  Ubuntu 24.04 checkout with Rust 1.85.1, GTK 4.14.5 and Libadwaita 1.5.0.
+  The tests covered procfs parsing, runtime evidence, application grouping,
+  and protected process controls against disposable child processes.
+- The standalone Xvfb/Openbox smoke test passed with disposable processes. It
+  covered live process readings, grouped application icons, the tree and flat
+  views, search, filtering, sorting, properties, priority changes,
+  cancellation and confirmed termination. An isolated GIO folder handler
+  received the executable location. Overview sampling through minimize and
+  restore also passed.
 - `bash standard/test.sh` passed all 32 tests and shell syntax checks.
   The existing `standard/smoke.py` and `native-apps/tests/smoke.sh` GTK smoke
   suites passed under Xvfb.
-- GNOME Wayland testing, profiling under a 4 GB RAM limit and package
-  integration remain open for the Rust Monitor. Phase 3 focused on the
-  standalone dashboard.
+- Live Wine, Flatpak and Waydroid or Anbox verification, GNOME Wayland testing,
+  4 GB profiling and packaging remain open.
 
 ## Previous checkpoint
+
+Phase 3 introduced the standalone Monitor dashboard with live CPU, RAM, disk
+and network graphs, uptime and process count from Linux `/proc` and `/sys`.
+The standalone build and five sampler tests passed. The Xvfb/Openbox smoke
+test exercised graphs, wide and compact navigation, and sampling every five
+seconds when minimized with immediate refresh on restore.
 
 Phase 2 completed the shared design system. The
 [Rust design library and standalone preview](native-apps/design-system/README.md)
@@ -54,8 +66,9 @@ motion.
 
 ## Next task
 
-Exercise the standalone Monitor on GNOME Wayland, including minimize and
-restore, keyboard navigation, screen readers and scaling. Profile it under a
-4 GB RAM limit before package integration. Files cancellation during a real
-transfer, drag-and-drop and permission-denied handling remain open in the
+Validate runtime grouping with live Wine, Flatpak and Android workloads on
+GNOME Wayland. Exercise minimize and restore, keyboard navigation, screen
+readers and scaling, and profile the app under a 4 GB RAM limit before
+packaging. Files cancellation during a real transfer, drag-and-drop and
+permission-denied handling remain open in the
 [development checklist](docs/native-apps/checklist.md).

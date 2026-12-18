@@ -1,5 +1,10 @@
 mod dashboard;
 mod metrics;
+mod process_control;
+mod process_dialogs;
+mod process_rows;
+mod process_view;
+mod processes;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -13,11 +18,17 @@ use gtk::{gdk, gio, glib};
 
 use dashboard::Dashboard;
 use metrics::{Sample, Sampler};
+use process_view::ProcessViews;
+use processes::{Process, ProcessSampler};
 
 const FOREGROUND: Duration = Duration::from_secs(1);
 const BACKGROUND: Duration = Duration::from_secs(5);
 
 fn main() -> glib::ExitCode {
+    if !process_control::unprivileged() {
+        eprintln!("Run ALPHA Monitor as your regular desktop user.");
+        return glib::ExitCode::FAILURE;
+    }
     let app = adw::Application::new(
         Some("org.alpha.Monitor.Native"),
         gio::ApplicationFlags::empty(),
@@ -35,7 +46,13 @@ fn main() -> glib::ExitCode {
 
 fn build(app: &adw::Application) -> (AppWindow, Rc<Polling>) {
     let shell = AppWindow::new(app, "ALPHA Monitor");
-    let polling = Polling::new(Dashboard::new(&shell));
+    let polling = Polling::new(Dashboard::new(&shell), ProcessViews::new(&shell));
+    let weak = Rc::downgrade(&polling);
+    polling.processes.on_refresh(Rc::new(move || {
+        if let Some(polling) = weak.upgrade() {
+            polling.refresh();
+        }
+    }));
     let weak = Rc::downgrade(&polling);
     shell.window.connect_realize(move |window| {
         if let Some(toplevel) = window.surface().and_downcast::<gdk::Toplevel>() {
@@ -78,26 +95,49 @@ fn interval(mapped: bool, state: gdk::ToplevelState) -> Duration {
 
 struct Polling {
     dashboard: Dashboard,
-    worker: RefCell<Option<Sender<oneshot::Sender<Sample>>>>,
+    processes: ProcessViews,
+    worker: RefCell<Option<Sender<Request>>>,
     timer: RefCell<Option<glib::SourceId>>,
     interval: Cell<Option<Duration>>,
     pending: Cell<bool>,
 }
 
+struct Request {
+    inventory: bool,
+    reply: oneshot::Sender<Reading>,
+}
+
+struct Reading {
+    metrics: Sample,
+    processes: Option<std::io::Result<Vec<Process>>>,
+}
+
 impl Polling {
-    fn new(dashboard: Dashboard) -> Rc<Self> {
-        let (worker, requests) = mpsc::channel::<oneshot::Sender<Sample>>();
+    fn new(dashboard: Dashboard, views: ProcessViews) -> Rc<Self> {
+        let (worker, requests) = mpsc::channel::<Request>();
         std::thread::Builder::new()
             .name("alpha-monitor-sampler".into())
             .spawn(move || {
                 let mut sampler = Sampler::default();
-                for reply in requests {
-                    let _ = reply.send(sampler.sample());
+                let mut processes = ProcessSampler::default();
+                for request in requests {
+                    let metrics = sampler.sample();
+                    let inventory = if request.inventory {
+                        Some(processes.sample())
+                    } else {
+                        processes.reset();
+                        None
+                    };
+                    let _ = request.reply.send(Reading {
+                        metrics,
+                        processes: inventory,
+                    });
                 }
             })
             .expect("start Linux sampler");
         Rc::new(Self {
             dashboard,
+            processes: views,
             worker: RefCell::new(Some(worker)),
             timer: RefCell::new(None),
             interval: Cell::new(None),
@@ -134,7 +174,13 @@ impl Polling {
         let Some(worker) = worker.as_ref() else {
             return;
         };
-        if worker.send(reply).is_err() {
+        if worker
+            .send(Request {
+                inventory: self.processes.active(),
+                reply,
+            })
+            .is_err()
+        {
             return;
         }
         self.pending.set(true);
@@ -143,10 +189,15 @@ impl Polling {
             let result = result.await;
             if let Some(polling) = weak.upgrade() {
                 polling.pending.set(false);
-                if let Ok(sample) = result {
+                if let Ok(reading) = result {
                     if polling.worker.borrow().is_some() {
                         let visible = polling.interval.get() == Some(FOREGROUND);
-                        polling.dashboard.update(sample, visible);
+                        polling.dashboard.update(reading.metrics, visible);
+                        if let Some(processes) = reading.processes {
+                            if visible {
+                                polling.processes.update(processes);
+                            }
+                        }
                     }
                 }
             }
@@ -176,7 +227,7 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    fn find<T: IsA<gtk::Widget>>(root: &gtk::Widget, name: &str) -> T {
+    pub(super) fn find<T: IsA<gtk::Widget>>(root: &gtk::Widget, name: &str) -> T {
         fn walk(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
             if root.widget_name() == name {
                 return Some(root.clone());
@@ -196,7 +247,7 @@ mod tests {
             .expect("widget type")
     }
 
-    fn until(description: &str, limit: Duration, condition: impl Fn() -> bool) {
+    pub(super) fn until(description: &str, limit: Duration, mut condition: impl FnMut() -> bool) {
         let context = glib::MainContext::default();
         let deadline = Instant::now() + limit;
         while !condition() {
@@ -213,7 +264,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires Xvfb or another GTK display with a window manager"]
-    fn live_overview_and_minimized_polling() {
+    fn live_monitor_navigation_and_controls() {
         adw::init().expect("GTK and Libadwaita initialize");
         ui::install_styles(&gdk::Display::default().expect("test display"));
         let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
@@ -278,6 +329,7 @@ mod tests {
         until("immediate sample after restore", wait, || {
             polling.dashboard.sample_times().len() > samples
         });
+        polling.processes.test_live_views(root, &shell.window);
         shell.window.close();
     }
 }
