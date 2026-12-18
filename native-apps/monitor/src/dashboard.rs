@@ -8,12 +8,14 @@ use alpha_design::{self as ui, AppWindow, Status};
 use gtk::{cairo, gdk};
 
 use crate::metrics::Sample;
+use crate::telemetry::Section;
+use crate::telemetry_view::Details;
 
 const SPAN: Duration = Duration::from_secs(60);
 const MAX_SAMPLES: usize = 64;
-const UNAVAILABLE: &str = "Unavailable";
+pub const UNAVAILABLE: &str = "Unavailable";
 
-type History = Rc<RefCell<VecDeque<Sample>>>;
+pub type History = Rc<RefCell<VecDeque<Sample>>>;
 
 #[derive(Clone, Copy)]
 enum Metric {
@@ -28,7 +30,7 @@ impl Metric {
         match self {
             Self::Cpu => ("cpu", "CPU", "utilities-system-monitor-symbolic"),
             Self::Ram => ("ram", "Memory", "media-flash-symbolic"),
-            Self::Disk => ("disk", "Disk", "drive-harddisk-symbolic"),
+            Self::Disk => ("disk", "Storage", "drive-harddisk-symbolic"),
             Self::Network => ("network", "Network", "network-wired-symbolic"),
         }
     }
@@ -65,15 +67,7 @@ impl Metric {
     }
 
     fn scale(self, history: &VecDeque<Sample>) -> f64 {
-        if !self.is_rate() {
-            return 100.0;
-        }
-        let peak = history
-            .iter()
-            .flat_map(|sample| self.values(sample))
-            .flatten()
-            .fold(1024.0, f64::max);
-        2_f64.powf(peak.log2().ceil())
+        history_scale(history, self.is_rate(), |sample| self.values(sample))
     }
 }
 
@@ -83,6 +77,7 @@ pub struct Dashboard {
     status: gtk::Label,
     history: History,
     cards: Vec<MetricCard>,
+    details: Details,
 }
 
 impl Dashboard {
@@ -129,25 +124,42 @@ impl Dashboard {
             &scrolled(&overview),
         );
 
-        for metric in [Metric::Cpu, Metric::Ram, Metric::Disk, Metric::Network] {
+        let details = Details::new(&history);
+        for (metric, section) in [
+            (Metric::Cpu, Section::Cpu),
+            (Metric::Ram, Section::Memory),
+            (Metric::Disk, Section::Storage),
+            (Metric::Network, Section::Network),
+        ] {
             let (id, title, icon) = metric.page();
             let detail = page();
             detail.append(&label(title, "title-1"));
             let (widget, card) = MetricCard::new(metric, &history, true);
             detail.append(&widget);
+            detail.append(details.panel(section));
             cards.push(card);
             shell.add_page(id, title, icon, &scrolled(&detail));
         }
+        let gpu = page();
+        gpu.append(&label("GPU", "title-1"));
+        gpu.append(details.panel(Section::Gpu));
+        shell.add_page("gpu", "GPU", "video-display-symbolic", &scrolled(&gpu));
         Self {
             uptime,
             processes,
             status,
             history,
             cards,
+            details,
         }
     }
 
-    pub fn update(&self, sample: Sample, visible: bool) {
+    pub fn active_detail(&self) -> Option<Section> {
+        self.details.active()
+    }
+
+    pub fn update(&self, mut sample: Sample, visible: bool) {
+        let detail = sample.detail.take();
         let mut history = self.history.borrow_mut();
         while history.len() >= MAX_SAMPLES
             || history
@@ -184,6 +196,12 @@ impl Dashboard {
         for card in &self.cards {
             card.update(&history, sample, visible);
         }
+        drop(history);
+        if visible {
+            if let Some(detail) = detail {
+                self.details.update(detail, &self.history);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -211,7 +229,7 @@ impl MetricCard {
         let secondary = label("", "dim-label");
         card.append(&value);
         card.append(&secondary);
-        let graph = graph(metric, history, if detail { 265 } else { 66 });
+        let graph = graph(metric, history, if detail { 175 } else { 66 });
         card.append(&graph);
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let period = label("Last 60 seconds", "dim-label");
@@ -273,13 +291,44 @@ impl MetricCard {
 }
 
 fn graph(metric: Metric, history: &History, height: i32) -> gtk::DrawingArea {
+    history_graph(
+        history,
+        height,
+        metric.title(),
+        metric.is_rate(),
+        move |sample| metric.values(sample),
+    )
+}
+
+pub fn history_scale(
+    history: &VecDeque<Sample>,
+    is_rate: bool,
+    values: impl Fn(&Sample) -> [Option<f64>; 2],
+) -> f64 {
+    if !is_rate {
+        return 100.0;
+    }
+    let peak = history
+        .iter()
+        .flat_map(values)
+        .flatten()
+        .fold(1024.0, f64::max);
+    2_f64.powf(peak.log2().ceil())
+}
+
+pub fn history_graph(
+    history: &History,
+    height: i32,
+    title: &str,
+    is_rate: bool,
+    values: impl Fn(&Sample) -> [Option<f64>; 2] + 'static,
+) -> gtk::DrawingArea {
     let graph = gtk::DrawingArea::builder()
         .content_height(height)
         .hexpand(true)
         .build();
     graph.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{} history, last 60 seconds",
-        metric.title()
+        "{title} history, last 60 seconds"
     ))]);
     let history = Rc::clone(history);
     let colors = [["#0033DD", "#00778C"], ["#0088FF", "#29D2F5"]]
@@ -301,8 +350,8 @@ fn graph(metric: Metric, history: &History, height: i32) -> gtk::DrawingArea {
         let Some(latest) = history.back() else {
             return;
         };
-        let scale = metric.scale(&history);
-        let lanes = if metric.is_rate() { 2 } else { 1 };
+        let scale = history_scale(&history, is_rate, &values);
+        let lanes = if is_rate { 2 } else { 1 };
         for (lane, color) in colors[usize::from(dark)].iter().enumerate().take(lanes) {
             context.set_source_rgb(
                 color.red().into(),
@@ -313,7 +362,7 @@ fn graph(metric: Metric, history: &History, height: i32) -> gtk::DrawingArea {
             context.set_line_cap(cairo::LineCap::Round);
             let mut connected = false;
             for point in history.iter() {
-                if let Some(value) = metric.values(point)[lane] {
+                if let Some(value) = values(point)[lane] {
                     let age = latest.at.duration_since(point.at).as_secs_f64() / SPAN.as_secs_f64();
                     let x = right - age * (right - left);
                     let y = bottom - value / scale * (bottom - top);
@@ -337,7 +386,7 @@ fn graph(metric: Metric, history: &History, height: i32) -> gtk::DrawingArea {
     graph
 }
 
-fn label(text: &str, class: &str) -> gtk::Label {
+pub fn label(text: &str, class: &str) -> gtk::Label {
     let label = gtk::Label::builder()
         .label(text)
         .xalign(0.0)
@@ -374,7 +423,7 @@ fn scrolled(page: &gtk::Box) -> gtk::ScrolledWindow {
         .build()
 }
 
-fn percent(value: Option<f64>) -> String {
+pub fn percent(value: Option<f64>) -> String {
     value.map_or_else(|| UNAVAILABLE.into(), |percent| format!("{percent:.1}%"))
 }
 
@@ -391,7 +440,7 @@ fn throughput(values: Option<[f64; 2]>, first: &str, second: &str) -> (String, S
     }
 }
 
-fn bytes(mut value: f64) -> String {
+pub fn bytes(mut value: f64) -> String {
     let units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
     let mut unit = 0;
     while value >= 1024.0 && unit < units.len() - 1 {
@@ -405,7 +454,7 @@ fn bytes(mut value: f64) -> String {
     }
 }
 
-fn rate(value: f64) -> String {
+pub fn rate(value: f64) -> String {
     format!("{}/s", bytes(value))
 }
 

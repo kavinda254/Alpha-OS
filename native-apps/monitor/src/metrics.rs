@@ -1,9 +1,13 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::time::Instant;
 
+use crate::telemetry::{self, Collector, Detail, Section};
+
 type Counters = HashMap<String, [u64; 2]>;
+pub type Rates = [f64; 2];
 
 #[derive(Clone, Copy)]
 pub struct Memory {
@@ -20,9 +24,12 @@ impl Memory {
 pub struct Sample {
     pub at: Instant,
     pub cpu: Option<f64>,
+    pub cores: BTreeMap<u32, Option<f64>>,
     pub ram: Option<Memory>,
     pub disk: Option<[f64; 2]>,
-    pub network: Option<[f64; 2]>,
+    pub network: Option<Rates>,
+    pub links: BTreeMap<String, Option<Rates>>,
+    pub detail: Option<Detail>,
     pub uptime: Option<u64>,
     pub processes: Option<usize>,
 }
@@ -32,9 +39,14 @@ struct Cpu {
     total: u64,
 }
 
+struct CpuTimes {
+    all: Cpu,
+    cores: BTreeMap<u32, Cpu>,
+}
+
 struct Snapshot {
     at: Instant,
-    cpu: Option<Cpu>,
+    cpu: Option<CpuTimes>,
     disk: Option<Counters>,
     network: Option<Counters>,
 }
@@ -42,47 +54,71 @@ struct Snapshot {
 #[derive(Default)]
 pub struct Sampler {
     previous: Option<Snapshot>,
+    collector: Collector,
 }
 
 impl Sampler {
-    pub fn sample(&mut self) -> Sample {
+    pub fn sample(&mut self, section: Option<Section>) -> Sample {
         let at = Instant::now();
-        let cpu = File::open("/proc/stat")
-            .ok()
-            .and_then(|file| BufReader::new(file).lines().next()?.ok())
-            .and_then(|line| cpu_counters(&line));
+        let cpu = read_cpu();
         let disk = read_disk_counters();
         let network = fs::read_to_string("/proc/net/dev")
             .ok()
-            .and_then(|text| network_counters(&text));
-        let mut sample = Sample {
+            .and_then(|text| network_counters(&text))
+            .map(network_identities);
+        let meminfo = fs::read_to_string("/proc/meminfo").ok();
+        let ram = meminfo.as_deref().and_then(memory);
+        let previous = self.previous.as_ref();
+        let elapsed = previous.map_or(0.0, |old| at.duration_since(old.at).as_secs_f64());
+        let old_cpu = previous.and_then(|old| old.cpu.as_ref());
+        let old_disk = previous.and_then(|old| old.disk.as_ref());
+        let old_network = previous.and_then(|old| old.network.as_ref());
+        let disks = disk
+            .as_ref()
+            .map(|new| device_rates(new, old_disk, elapsed, 512.0));
+        let links = network
+            .as_ref()
+            .map(|new| device_rates(new, old_network, elapsed, 1.0));
+        let detail = section.map(|section| {
+            self.collector.detail(
+                section,
+                meminfo.as_deref(),
+                ram,
+                disks.as_ref(),
+                links.as_ref(),
+            )
+        });
+        let sample = Sample {
             at,
-            cpu: None,
-            ram: fs::read_to_string("/proc/meminfo")
-                .ok()
-                .and_then(|text| memory(&text)),
-            disk: None,
-            network: None,
+            cpu: cpu
+                .as_ref()
+                .zip(old_cpu)
+                .and_then(|(new, old)| cpu_usage(&new.all, &old.all)),
+            cores: cpu.as_ref().map_or_else(BTreeMap::new, |new| {
+                new.cores
+                    .iter()
+                    .map(|(&id, core)| {
+                        let usage = old_cpu.and_then(|old| cpu_usage(core, old.cores.get(&id)?));
+                        (id, usage)
+                    })
+                    .collect()
+            }),
+            ram,
+            disk: disk
+                .as_ref()
+                .zip(old_disk)
+                .and_then(|(new, old)| rates(new, old, elapsed, 512.0)),
+            network: network
+                .as_ref()
+                .zip(old_network)
+                .and_then(|(new, old)| rates(new, old, elapsed, 1.0)),
+            links: links.unwrap_or_default(),
+            detail,
             uptime: fs::read_to_string("/proc/uptime")
                 .ok()
                 .and_then(|text| uptime(&text)),
             processes: process_count(),
         };
-        if let Some(previous) = &self.previous {
-            let elapsed = at.duration_since(previous.at).as_secs_f64();
-            sample.cpu = cpu
-                .as_ref()
-                .zip(previous.cpu.as_ref())
-                .and_then(|(new, old)| cpu_usage(new, old));
-            sample.disk = disk
-                .as_ref()
-                .zip(previous.disk.as_ref())
-                .and_then(|(new, old)| rates(new, old, elapsed, 512.0));
-            sample.network = network
-                .as_ref()
-                .zip(previous.network.as_ref())
-                .and_then(|(new, old)| rates(new, old, elapsed, 1.0));
-        }
         self.previous = Some(Snapshot {
             at,
             cpu,
@@ -93,9 +129,29 @@ impl Sampler {
     }
 }
 
+fn read_cpu() -> Option<CpuTimes> {
+    let file = File::open("/proc/stat").ok()?;
+    cpu_times(BufReader::new(file).lines().map_while(Result::ok))
+}
+
+fn cpu_times(lines: impl IntoIterator<Item = String>) -> Option<CpuTimes> {
+    let mut lines = lines.into_iter();
+    let all = cpu_counters(&lines.next()?)?;
+    let cores = lines
+        .take_while(|line| line.starts_with("cpu"))
+        .filter_map(|line| {
+            let name = line.split_whitespace().next()?;
+            let id = name.strip_prefix("cpu")?.parse::<u32>().ok()?;
+            Some((id, cpu_counters(&line)?))
+        })
+        .collect();
+    Some(CpuTimes { all, cores })
+}
+
 fn cpu_counters(line: &str) -> Option<Cpu> {
     let mut fields = line.split_whitespace();
-    if fields.next()? != "cpu" {
+    let suffix = fields.next()?.strip_prefix("cpu")?;
+    if !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     // Guest time is already included in user and nice. Count idle and I/O wait separately.
@@ -118,18 +174,8 @@ fn cpu_usage(current: &Cpu, previous: &Cpu) -> Option<f64> {
 }
 
 fn memory(text: &str) -> Option<Memory> {
-    fn kib(text: &str, key: &str) -> Option<u64> {
-        let mut fields = text
-            .lines()
-            .find_map(|line| line.strip_prefix(key))?
-            .split_whitespace();
-        let value = fields.next()?.parse::<u64>().ok()?;
-        (fields.next()? == "kB")
-            .then(|| value.checked_mul(1024))
-            .flatten()
-    }
-    let total = kib(text, "MemTotal:")?;
-    let available = kib(text, "MemAvailable:")?;
+    let total = telemetry::meminfo_bytes(text, "MemTotal")?;
+    let available = telemetry::meminfo_bytes(text, "MemAvailable")?;
     let used = total.checked_sub(available)?;
     (total > 0).then_some(Memory { total, used })
 }
@@ -160,7 +206,19 @@ fn read_disk_counters() -> Option<Counters> {
             devices.insert(entry.file_name().into_string().ok()?);
         }
     }
-    disk_counters(&fs::read_to_string("/proc/diskstats").ok()?, &devices)
+    let counters = disk_counters(&fs::read_to_string("/proc/diskstats").ok()?, &devices)?;
+    Some(
+        counters
+            .into_iter()
+            .map(|(key, values)| {
+                let name = key.rsplit(':').next().unwrap_or(&key);
+                let sequence =
+                    fs::read_to_string(Path::new("/sys/block").join(name).join("diskseq"))
+                        .unwrap_or_default();
+                (format!("{}:{key}", sequence.trim()), values)
+            })
+            .collect(),
+    )
 }
 
 fn disk_counters(text: &str, devices: &HashSet<String>) -> Option<Counters> {
@@ -192,6 +250,43 @@ fn network_counters(text: &str) -> Option<Counters> {
     Some(counters)
 }
 
+fn network_identities(counters: Counters) -> Counters {
+    counters
+        .into_iter()
+        .map(|(name, values)| {
+            let index = fs::read_to_string(Path::new("/sys/class/net").join(&name).join("ifindex"))
+                .unwrap_or_default();
+            (format!("{}:{name}", index.trim()), values)
+        })
+        .collect()
+}
+
+fn device_rates(
+    current: &Counters,
+    previous: Option<&Counters>,
+    elapsed: f64,
+    unit: f64,
+) -> BTreeMap<String, Option<Rates>> {
+    current
+        .iter()
+        .map(|(key, &values)| {
+            let name = key.rsplit(':').next().unwrap_or(key);
+            let rates =
+                previous.and_then(|old| counter_rates(values, *old.get(key)?, elapsed, unit));
+            (name.to_owned(), rates)
+        })
+        .collect()
+}
+
+fn counter_rates(current: [u64; 2], previous: [u64; 2], elapsed: f64, unit: f64) -> Option<Rates> {
+    if elapsed <= 0.0 {
+        return None;
+    }
+    let a = current[0].checked_sub(previous[0])?;
+    let b = current[1].checked_sub(previous[1])?;
+    Some([a as f64 * unit / elapsed, b as f64 * unit / elapsed])
+}
+
 fn rates(current: &Counters, previous: &Counters, elapsed: f64, unit: f64) -> Option<[f64; 2]> {
     if elapsed <= 0.0 || current.is_empty() || current.len() != previous.len() {
         return None;
@@ -218,6 +313,31 @@ mod tests {
         assert_eq!(cpu_usage(&new, &old), Some(40.0));
         assert!(cpu_usage(&old, &new).is_none());
         assert!(cpu_counters("cpu  0 1 2").is_none());
+    }
+
+    #[test]
+    fn dashboard_per_core_rates_follow_logical_ids_and_skip_new_cores() {
+        let read = |text: &str| cpu_times(text.lines().map(str::to_owned)).unwrap();
+        let old = read("cpu 10 0 0 10 0 0 0 0\ncpu0 10 0 0 10 0 0 0 0\nintr 8");
+        let new = read("cpu 20 0 0 20 0 0 0 0\ncpu0 20 0 0 20 0 0 0 0\ncpu3 5 0 0 5 0 0 0 0");
+        assert_eq!(cpu_usage(&new.cores[&0], &old.cores[&0]), Some(50.0));
+        assert!(old.cores.get(&3).is_none());
+        assert!(new.cores.contains_key(&3));
+    }
+
+    #[test]
+    fn dashboard_per_device_rates_keep_zero_and_drop_replaced_counters() {
+        let old = HashMap::from([
+            ("1:eth0".into(), [100, 100]),
+            ("2:wlan0".into(), [500, 500]),
+        ]);
+        let new = HashMap::from([
+            ("1:eth0".into(), [180, 100]),
+            ("3:wlan0".into(), [800, 900]),
+        ]);
+        let rates = device_rates(&new, Some(&old), 2.0, 1.0);
+        assert_eq!(rates["eth0"], Some([40.0, 0.0]));
+        assert_eq!(rates["wlan0"], None);
     }
 
     #[test]
@@ -261,12 +381,12 @@ mod tests {
     #[test]
     fn reads_live_linux_procfs() {
         let mut sampler = Sampler::default();
-        let first = sampler.sample();
+        let first = sampler.sample(None);
         assert!(first.cpu.is_none());
         assert!(first.ram.unwrap().total > 0);
         assert!(first.processes.unwrap() > 0);
         std::thread::sleep(Duration::from_millis(100));
-        let second = sampler.sample();
+        let second = sampler.sample(None);
         assert!(second.uptime.unwrap() >= first.uptime.unwrap());
         assert!((0.0..=100.0).contains(&second.cpu.unwrap()));
         if read_disk_counters().is_some_and(|counters| !counters.is_empty()) {

@@ -1,10 +1,13 @@
 mod dashboard;
+mod hardware_bus;
 mod metrics;
 mod process_control;
 mod process_dialogs;
 mod process_rows;
 mod process_view;
 mod processes;
+mod telemetry;
+mod telemetry_view;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -104,6 +107,7 @@ struct Polling {
 
 struct Request {
     inventory: bool,
+    detail: Option<telemetry::Section>,
     reply: oneshot::Sender<Reading>,
 }
 
@@ -121,7 +125,7 @@ impl Polling {
                 let mut sampler = Sampler::default();
                 let mut processes = ProcessSampler::default();
                 for request in requests {
-                    let metrics = sampler.sample();
+                    let metrics = sampler.sample(request.detail);
                     let inventory = if request.inventory {
                         Some(processes.sample())
                     } else {
@@ -177,6 +181,9 @@ impl Polling {
         if worker
             .send(Request {
                 inventory: self.processes.active(),
+                detail: (self.interval.get() == Some(FOREGROUND))
+                    .then(|| self.dashboard.active_detail())
+                    .flatten(),
                 reply,
             })
             .is_err()
@@ -260,6 +267,131 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    #[ignore = "requires Xvfb or another GTK display with a window manager"]
+    fn performance_dashboard_live_hardware_pages() {
+        use std::collections::HashMap;
+
+        fn fields(widget: &gtk::Widget) -> HashMap<String, String> {
+            fn walk(widget: &gtk::Widget, report: &mut HashMap<String, String>) {
+                if let Some(row) = widget.downcast_ref::<adw::ActionRow>() {
+                    fn value(widget: &gtk::Widget) -> Option<String> {
+                        if widget.widget_name() == "monitor-telemetry-value" {
+                            return widget
+                                .downcast_ref::<gtk::Label>()
+                                .map(|label| label.label().to_string());
+                        }
+                        let mut next = widget.first_child();
+                        while let Some(child) = next {
+                            if let Some(text) = value(&child) {
+                                return Some(text);
+                            }
+                            next = child.next_sibling();
+                        }
+                        None
+                    }
+                    if let Some(text) = value(widget) {
+                        report.insert(row.title().to_string(), text);
+                    }
+                }
+                let mut next = widget.first_child();
+                while let Some(child) = next {
+                    walk(&child, report);
+                    next = child.next_sibling();
+                }
+            }
+            let mut report = HashMap::new();
+            walk(widget, &mut report);
+            report
+        }
+
+        adw::init().unwrap();
+        ui::install_styles(&gdk::Display::default().unwrap());
+        let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+        app.register(gio::Cancellable::NONE).unwrap();
+        let (shell, polling) = build(&app);
+        shell.window.present();
+        let root = shell.window.upcast_ref();
+        let wait = Duration::from_secs(6);
+        until("performance dashboard starts sampling", wait, || {
+            polling.dashboard.sample_times().len() >= 2
+        });
+
+        let show = |page: &str, detail: &str| {
+            if shell.is_compact() {
+                find::<gtk::ToggleButton>(root, "navigation-toggle").set_active(true);
+            }
+            assert!(find::<gtk::ListBoxRow>(root, page).activate());
+            let pane: gtk::Box = find(root, &format!("monitor-{detail}-detail"));
+            until(detail, wait, || !fields(pane.upcast_ref()).is_empty());
+            assert!(pane.is_mapped());
+            pane
+        };
+
+        let cpu = show("cpu", "cpu");
+        let reported = fields(cpu.upcast_ref());
+        assert!(reported.contains_key("Model"));
+        assert!(reported.contains_key("Reported clock"));
+        assert!(reported.contains_key("CPU temperature"));
+        let cpu_selector: gtk::DropDown = find(root, "monitor-core-selector");
+        until("per-core history choices", wait, || {
+            cpu_selector
+                .model()
+                .is_some_and(|model| model.n_items() > 0)
+        });
+        let core_model = cpu_selector.model().unwrap();
+        assert!(find::<gtk::FlowBox>(root, "monitor-logical-cpus")
+            .first_child()
+            .is_some());
+        let cpu_chart: gtk::DrawingArea = find(root, "monitor-core-history");
+        assert!(cpu_chart.is_mapped());
+        cpu_selector.set_selected(core_model.n_items() - 1);
+
+        shell.window.set_default_size(440, 700);
+        until("performance pages in compact layout", wait, || {
+            shell.is_compact()
+        });
+        let memory = show("ram", "memory");
+        let reported = fields(memory.upcast_ref());
+        assert_ne!(reported["Total RAM"], "Unavailable");
+        assert_ne!(reported["Available RAM"], "Unavailable");
+        assert_ne!(reported["Page cache"], "Unavailable");
+        assert!(reported.contains_key("Swap used / total"));
+        assert!(reported.contains_key("Some tasks stalled"));
+        assert!(reported.contains_key("All non-idle tasks stalled"));
+
+        let gpu = show("gpu", "gpu");
+        let reported = fields(gpu.upcast_ref());
+        assert!(reported.contains_key("Kernel driver") || reported.contains_key("Status"));
+        if reported.contains_key("Kernel driver") {
+            assert!(reported.contains_key("GPU model"));
+            assert!(reported.contains_key("GPU temperature"));
+            assert!(reported.contains_key("Video memory total"));
+        }
+
+        let storage = show("disk", "storage");
+        let reported = fields(storage.upcast_ref());
+        assert!(reported.contains_key("Device type") || reported.contains_key("Status"));
+        if reported.contains_key("Device type") {
+            assert!(reported.contains_key("Capacity"));
+            assert!(reported.contains_key("Drive health"));
+            assert!(reported.contains_key("Read") && reported.contains_key("Write"));
+        }
+
+        let network = show("network", "network");
+        let reported = fields(network.upcast_ref());
+        assert!(reported.contains_key("Interface type") || reported.contains_key("Status"));
+        if reported.contains_key("Interface type") {
+            assert!(reported.contains_key("Download") && reported.contains_key("Upload"));
+            let selector: gtk::DropDown = find(root, "monitor-interface-selector");
+            until("live network history choices", wait, || {
+                selector.model().is_some_and(|model| model.n_items() > 0)
+            });
+            assert!(find::<gtk::DrawingArea>(root, "monitor-interface-history").is_mapped());
+        }
+        shell.window.close();
     }
 
     #[test]

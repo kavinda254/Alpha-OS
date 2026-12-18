@@ -2,33 +2,33 @@
 
 ## Current phase
 
-Phase 4 adds Applications and Processes to [standalone ALPHA Monitor](native-apps/monitor/README.md)
-on `standard-2.0-development`. The shared ALPHA shell now includes grouped
-application icons, an expandable process tree, live CPU and resident memory,
-sortable columns, search, and ownership, state and runtime filters.
+Phase 5 extends [standalone ALPHA Monitor](native-apps/monitor/README.md) on
+`standard-2.0-development` with detailed performance dashboards.
 
-- Processes support properties, opening the executable directory, confirmed
-  SIGTERM, and nice-value changes for permitted tasks. The app runs as the
-  desktop user and protects system and session processes. Linux checks
-  scheduling authorization. The numeric priority syscall retains a narrow
-  PID-reuse window despite process identity and liveness checks.
-- The locked standalone build and nine non-graphical tests passed in a fresh
-  Ubuntu 24.04 checkout with Rust 1.85.1, GTK 4.14.5 and Libadwaita 1.5.0.
-  The tests covered procfs parsing, runtime evidence, application grouping,
-  and protected process controls against disposable child processes.
-- The standalone Xvfb/Openbox smoke test passed with disposable processes. It
-  covered live process readings, grouped application icons, the tree and flat
-  views, search, filtering, sorting, properties, priority changes,
-  cancellation and confirmed termination. An isolated GIO folder handler
-  received the executable location. Overview sampling through minimize and
-  restore also passed.
-- `bash standard/test.sh` passed all 32 tests and shell syntax checks.
-  The existing `standard/smoke.py` and `native-apps/tests/smoke.sh` GTK smoke
-  suites passed under Xvfb.
-- Live Wine, Flatpak and Waydroid or Anbox verification, GNOME Wayland testing,
-  4 GB profiling and packaging remain open.
+- CPU shows model, reported clocks, temperature, per-logical-CPU utilization
+  and selectable history. Memory adds total and available RAM, cache, swap,
+  ZRAM and 10-second memory pressure. GPU identifies DRM/PCI devices and shows
+  supported driver, load, temperature and video memory data. Storage shows
+  device type, capacity, read/write speed and available UDisks health data.
+  Network shows interface type, upload/download rates, Wi-Fi signal and
+  per-interface history. Unsupported readings show Unavailable.
+- The locked standalone build, 14 targeted tests, and the five-page GTK
+  smoke test under Xvfb/Openbox passed from a fresh Ubuntu 24.04 checkout.
+  Tests used live procfs/sysfs readings and fixtures for hardware-specific
+  inputs, including ZRAM, AMD and NVIDIA telemetry, storage health and Wi-Fi
+  signal. Phase 5 testing was limited to the performance dashboards.
+- Live checks on physical GPU and Wi-Fi hardware, active ZRAM and SMART/NVMe
+  reporting remain open, alongside GNOME Wayland testing and profiling under
+  a 4 GB RAM limit.
 
 ## Previous checkpoint
+
+Phase 4 added grouped Applications and the Processes tree, property and
+location actions, confirmed SIGTERM, and kernel-authorized nice changes.
+The locked build, nine standalone tests, the Xvfb/Openbox disposable-process
+test, all 32 standard tests and both repository GTK smoke suites passed.
+Live Wine, Flatpak and Android verification and packaging remain open. Linux
+priority changes retain a narrow numeric PID-reuse window.
 
 Phase 3 introduced the standalone Monitor dashboard with live CPU, RAM, disk
 and network graphs, uptime and process count from Linux `/proc` and `/sys`.
@@ -66,9 +66,9 @@ motion.
 
 ## Next task
 
-Validate runtime grouping with live Wine, Flatpak and Android workloads on
-GNOME Wayland. Exercise minimize and restore, keyboard navigation, screen
-readers and scaling, and profile the app under a 4 GB RAM limit before
-packaging. Files cancellation during a real transfer, drag-and-drop and
-permission-denied handling remain open in the
+Validate the performance dashboards on physical hardware under GNOME Wayland,
+including GPU sensors, Wi-Fi signal, active ZRAM and drive health. Profile the
+app under a 4 GB RAM limit before packaging and verify the Phase 4 runtime
+grouping with live Wine, Flatpak and Android workloads. Files cancellation
+during a real transfer, drag-and-drop and permission-denied handling remain open in the
 [development checklist](docs/native-apps/checklist.md).

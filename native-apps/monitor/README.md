@@ -1,9 +1,8 @@
 # ALPHA Monitor
 
 ALPHA Monitor is a standalone GTK4 and Libadwaita task manager built
-with the shared ALPHA design system. The navigation sidebar opens detailed
-60-second activity views for CPU, RAM, disk and network, plus Applications
-and Processes.
+with the shared ALPHA design system. The navigation sidebar opens CPU, Memory,
+GPU, Storage and Network dashboards, plus Applications and Processes.
 
 ## Build and test
 
@@ -15,6 +14,16 @@ Ubuntu 24.04 the development packages are `libgtk-4-dev` and
 cargo build --locked
 cargo run --locked
 cargo test --locked
+```
+
+To test just the performance dashboards, run the following tests and use
+`performance_dashboard_live_hardware_pages` in place of
+`live_monitor_navigation_and_controls` in the Xvfb command below.
+
+```sh
+cargo test --locked metrics::tests
+cargo test --locked telemetry::tests
+cargo test --locked hardware_bus::tests
 ```
 
 Run the tests as a regular user. The graphical test uses Xvfb, D-Bus and
@@ -61,20 +70,43 @@ Linux's priority syscall takes a numeric task ID, so a narrow PID reuse
 window remains if that task exits during the call.
 [Linux scheduling priority manual](https://man7.org/linux/man-pages/man2/setpriority.2.html)
 
-## Readings
+## Performance readings
 
-- CPU usage uses changes in aggregate CPU time from `/proc/stat`. Idle and
-  I/O wait time are excluded from the busy total.
-- RAM usage subtracts `MemAvailable` from `MemTotal` in `/proc/meminfo`.
-- Disk read and write rates sum eligible whole-device counters in
-  `/proc/diskstats`, using `/sys/block` to select hardware-backed devices
-  and avoid counting partitions and stacked devices twice.
-- Network receive and send rates sum non-loopback interfaces in
-  `/proc/net/dev`. A system with only loopback shows network as unavailable.
+- CPU utilization comes from aggregate and per-logical-CPU counters in
+  `/proc/stat`. Idle and I/O wait are excluded from busy time. The CPU page
+  shows the processor model, reported clock range, CPU temperature and
+  selectable 60-second logical CPU history. Clock reporting depends on the
+  kernel frequency driver and may reflect the last requested frequency.
+- Memory shows `MemTotal`, `MemAvailable`, `Cached` and swap usage from
+  `/proc/meminfo`. ZRAM shows capacity, original and compressed data, and
+  allocated RAM per device. Memory pressure shows the kernel's 10-second
+  some-stall and full-stall percentages.
+  [Linux memory pressure](https://docs.kernel.org/accounting/psi.html)
+  [Linux ZRAM](https://docs.kernel.org/admin-guide/blockdev/zram.html)
+- GPU detection uses DRM and PCI devices and their kernel driver bindings.
+  Compatible sysfs drivers report utilization, temperature and video memory.
+  NVIDIA cards can supply these readings through an installed `nvidia-smi`.
+  Model names come from device metadata or local hardware databases.
+  [AMDGPU monitoring](https://docs.kernel.org/gpu/amdgpu/thermal.html)
+  [NVIDIA telemetry queries](https://nvidia.custhelp.com/app/answers/detail/a_id/3751)
+- Storage displays whole-device capacity and read/write rates using Linux
+  512-byte sector counters. The device type uses kernel and device metadata.
+  Available health data is read from UDisks' cached ATA SMART or NVMe health
+  properties. ALPHA Monitor does not start SMART scans or disk self-tests.
+  [Linux disk statistics](https://docs.kernel.org/admin-guide/iostats.html)
+  [UDisks ATA health](https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.Drive.Ata.html)
+  [UDisks NVMe health](https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.NVMe.Controller.html)
+- Network shows Wi-Fi and Ethernet interfaces, per-interface upload/download
+  and selectable histories. Wi-Fi signal is shown in dBm when the kernel
+  reports it or as access-point quality when NetworkManager provides it.
+  The aggregate graph uses non-loopback counters from `/proc/net/dev`.
+  [NetworkManager signal quality](https://www.networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.AccessPoint.html)
 - Uptime comes from `/proc/uptime`. The process count includes all process
   IDs visible in `/proc`, including sleeping processes.
 
-Counter-based rates require two samples. Graphs leave gaps when readings are
-unavailable. One background worker reads the kernel counters once per second
-while the window is visible and once every five seconds while it is minimized
-or unmapped. The app retains at most 64 samples.
+Counter-based rates require two samples. Missing readings are marked
+Unavailable, and graphs leave gaps. One worker reads the kernel counters
+once per second while the window is visible and once every five seconds while
+it is minimized or unmapped. The app retains at most 64 samples. Detailed
+hardware probes run when their panel is visible, with slower vendor and D-Bus
+queries cached separately.
