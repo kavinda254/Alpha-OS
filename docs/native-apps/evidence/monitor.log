@@ -1,0 +1,7 @@
+map seconds 0.174
+Monitor GdkWaylandDisplay mapped True
+PSS MiB 47.94 CPU % one core 0.74
+overview
+CPU
+Memory
+PASS Monitor
