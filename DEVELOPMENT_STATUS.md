@@ -2,21 +2,25 @@
 
 ## Current phase
 
-Phase 1 research complete on `standard-2.0-development`. See the
-[upstream findings and architecture recommendation](docs/NATIVE_APPS_RESEARCH.md)
-and [development checklist](docs/native-apps/checklist.md). The recommendation
-uses Rust, GTK4 and Libadwaita with an unprivileged Linux sampler for Monitor
-and asynchronous GIO for Files. The report records upstream license evidence,
-Linux support and reuse decisions for all five projects. This phase changed
-documentation only.
+Phase 2 design system complete on `standard-2.0-development`. The
+[Rust design library and standalone preview](native-apps/design-system/README.md)
+provide a GTK4/Libadwaita window, header, adaptive sidebar, reusable controls,
+the official ALPHA palette, light and dark themes, three accents and reduced
+motion. The existing packaged apps have yet to adopt the Rust library.
 
-- `bash standard/test.sh` passed on 18 December 2026 (32 tests plus shell
-  syntax checks). GTK smoke testing and ISO builds were outside this
-  documentation-only update. Upstream applications were reviewed from
-  published sources without builds or runtime benchmarks.
+- The independent preview test passed on Ubuntu 24.04 with Rust 1.85.1,
+  GTK 4.14.5 and Libadwaita 1.5.0 under Xvfb. It exercised catalog search,
+  progress and status, theme and accent changes, the motion override and
+  desktop reset, and wide and compact navigation and card layouts.
+- `bash standard/test.sh` passed all 32 tests and shell syntax checks.
+  The GTK smoke tests `standard/smoke.py` and `native-apps/tests/smoke.sh`
+  passed under Xvfb. The preview was not tested on GNOME Wayland, benchmarked
+  under a 4 GB RAM limit, or included in an ISO build.
 
 ## Previous checkpoint
 
+- [Phase 1 research](docs/NATIVE_APPS_RESEARCH.md) recommends an unprivileged
+  Linux sampler for Monitor and an asynchronous GIO backend for Files.
 - Monitor and Files ship as optional apps in candidate commit `255cb14`.
   Nested GNOME Wayland testing covered live Monitor graphs and a 256 MiB
   SHA256-verified Files copy, Trash restore and browsing 5,000 entries.
@@ -30,8 +34,8 @@ documentation only.
 
 ## Next task
 
-When the next development phase is requested, start with Files operation tests
-that remain open. Exercise cancellation during a real transfer, then exercise
-drag-and-drop and permission-denied handling in a disposable GNOME Wayland
-session. Verify source and destination state with SHA256 and record the results
-before deciding whether to change the default file manager.
+When app integration is authorized, exercise keyboard navigation, screen
+reader behavior and scaling on GNOME Wayland, and profile the preview under
+a 4 GB RAM limit before adopting the shared shell. Files cancellation during
+a real transfer, drag-and-drop and permission-denied handling remain open in
+the [development checklist](docs/native-apps/checklist.md).

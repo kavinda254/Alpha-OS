@@ -1,0 +1,75 @@
+@define-color alpha_navy #080F25;
+@define-color alpha_royal #0033DD;
+@define-color alpha_electric #0088FF;
+@define-color alpha_cyan #29D2F5;
+@define-color alpha_dark_surface #111827;
+@define-color alpha_light_surface #F5F8FF;
+
+.alpha-window { background-color: @alpha_light_surface; }
+.alpha-window.alpha-dark { background-color: @alpha_navy; }
+.alpha-window .alpha-header { background-color: @alpha_light_surface; }
+.alpha-window.alpha-dark .alpha-header { background-color: @alpha_navy; }
+.alpha-window .alpha-sidebar,
+.alpha-window .alpha-sidebar headerbar { background-color: @alpha_navy; color: @alpha_light_surface; }
+.alpha-window .alpha-wordmark { font-weight: 800; letter-spacing: 0.23em; }
+.alpha-window .alpha-navigation { background-color: transparent; padding: 8px 12px; }
+.alpha-window .alpha-navigation row,
+.alpha-window .alpha-navigation row:selected { color: @alpha_light_surface; }
+.alpha-window .alpha-navigation row { border-radius: 12px; padding: 12px; margin-bottom: 4px; }
+.alpha-window .alpha-navigation row:hover { background-color: alpha(white, 0.10); }
+.alpha-window.alpha-royal .alpha-navigation row:selected { background-color: alpha(@alpha_electric, 0.32); }
+.alpha-window.alpha-electric .alpha-navigation row:selected { background-color: alpha(@alpha_electric, 0.28); }
+.alpha-window.alpha-cyan .alpha-navigation row:selected { background-color: alpha(@alpha_cyan, 0.21); }
+
+.alpha-window .alpha-card {
+  background-color: white;
+  border: 1px solid alpha(@alpha_navy, 0.12);
+  border-radius: 18px;
+  padding: 18px;
+}
+.alpha-window.alpha-dark .alpha-card {
+  background-color: @alpha_dark_surface;
+  border-color: alpha(white, 0.13);
+}
+.alpha-window .alpha-intro {
+  background-image: linear-gradient(115deg, @alpha_navy, #101F50 70%, #102C7A);
+  color: white;
+  border-radius: 18px;
+  padding: 24px;
+}
+.alpha-window .alpha-intro .dim-label { color: #D5E3FF; opacity: 1; }
+.alpha-window .alpha-button,
+.alpha-window .alpha-search { border-radius: 10px; }
+.alpha-window .alpha-button.suggested-action { background-image: none; }
+.alpha-window.alpha-royal .alpha-button.suggested-action,
+.alpha-window.alpha-royal .alpha-switch switch:checked { background-color: @alpha_royal; color: white; }
+.alpha-window.alpha-electric .alpha-button.suggested-action,
+.alpha-window.alpha-electric .alpha-switch switch:checked { background-color: @alpha_electric; color: @alpha_navy; }
+.alpha-window.alpha-cyan .alpha-button.suggested-action,
+.alpha-window.alpha-cyan .alpha-switch switch:checked { background-color: @alpha_cyan; color: @alpha_navy; }
+.alpha-window .alpha-button.suggested-action:hover { box-shadow: inset 0 0 0 999px alpha(white, 0.12); }
+.alpha-window .alpha-button.suggested-action:active { box-shadow: inset 0 0 0 999px alpha(black, 0.14); }
+.alpha-window .alpha-button.suggested-action:disabled { opacity: 0.6; }
+.alpha-window .alpha-progress trough,
+.alpha-window .alpha-progress progress { min-height: 8px; border-radius: 999px; }
+.alpha-window.alpha-royal .alpha-progress progress { background-color: @alpha_royal; }
+.alpha-window.alpha-dark.alpha-royal .alpha-progress progress { background-color: mix(@alpha_royal, @alpha_light_surface, 0.33); }
+.alpha-window.alpha-electric .alpha-progress progress { background-color: @alpha_electric; }
+.alpha-window.alpha-cyan .alpha-progress progress { background-color: @alpha_cyan; }
+
+.alpha-window .alpha-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+.alpha-window .alpha-neutral { background-color: #E8EDF8; color: #344563; }
+.alpha-window .alpha-active { background-color: #DFEAFF; color: #153D9F; }
+.alpha-window .alpha-success { background-color: #DCF5E6; color: #145D3B; }
+.alpha-window .alpha-warning { background-color: #FCEBC8; color: #713E07; }
+.alpha-window .alpha-error { background-color: #FDE5E8; color: #8D203B; }
+.alpha-window.alpha-dark .alpha-neutral { background-color: #263451; color: #DEE7FA; }
+.alpha-window.alpha-dark .alpha-active { background-color: #1E3670; color: #D8E6FF; }
+.alpha-window.alpha-dark .alpha-success { background-color: #163D31; color: #B8F4D4; }
+.alpha-window.alpha-dark .alpha-warning { background-color: #492F12; color: #FFE0A0; }
+.alpha-window.alpha-dark .alpha-error { background-color: #51273B; color: #FFD9E1; }
