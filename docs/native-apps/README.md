@@ -1,5 +1,7 @@
 # ALPHA Native Apps development checkpoint
 
+See the [development checklist](checklist.md) and the [current development status](../../DEVELOPMENT_STATUS.md) before starting a phase.
+
 ALPHA Monitor and ALPHA Files are installed as optional applications in the
 Standard 2.0 installed payload. Launch them from the GNOME app grid. Nautilus
 and the existing utilities remain available. The live payload retains the
