@@ -74,7 +74,7 @@ class Monitor(Window):
         self.buttons["Overview"].set_active(True)
         self.mini = None
         self.page("Overview")
-        self.tick()
+        GLib.idle_add(self.tick)
 
     def compact(self):
         if not self.mini:

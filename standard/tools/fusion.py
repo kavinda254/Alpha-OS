@@ -67,10 +67,12 @@ def android_session(run=subprocess.run, spawn=subprocess.Popen, sleep=time.sleep
 
 
 def launch(file, confirm, run=subprocess.run, which=shutil.which):
+    if not os.geteuid():
+        raise PermissionError("Run Fusion as your desktop user.")
     label, tools, args, env = plan(file)
-    for tool in tools:
-        if not which(tool):
-            raise RuntimeError("Missing runtime: " + tool)
+    missing = [tool for tool in tools if not which(tool)]
+    if missing and confirm is None:
+        raise RuntimeError("Missing runtime: " + missing[0])
 
     warning = {
         "AppImage": "Grant owner execute permission if needed and run this application.",
@@ -79,8 +81,12 @@ def launch(file, confirm, run=subprocess.run, which=shutil.which):
         "GDebi": "Package scripts can run as administrator.",
         "Flatpak reference": "May add a software source and download dependencies.",
     }.get(label, "Compatibility varies. This is not a security sandbox.")
+    if missing:
+        warning += "\nMissing runtime: " + missing[0]
     if not confirm(label, args[-1], warning):
         return False
+    if missing:
+        raise RuntimeError("Missing runtime: " + missing[0])
     if label == "AppImage" and not os.access(args[0], os.X_OK):
         path = Path(args[0])
         path.chmod((path.stat().st_mode & 0o777) | 0o100)
@@ -100,14 +106,14 @@ def launch(file, confirm, run=subprocess.run, which=shutil.which):
 def main():
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
+    from gi.repository import Gtk, GLib
 
     def dialog(title, body, ask=False):
         box = Gtk.MessageDialog(text=title, message_type=Gtk.MessageType.WARNING,
                                 buttons=Gtk.ButtonsType.CANCEL if ask else Gtk.ButtonsType.CLOSE)
         box.format_secondary_text(body)
         if ask:
-            box.add_button("Continue", Gtk.ResponseType.OK)
+            box.add_button("Install or run", Gtk.ResponseType.OK)
             box.set_default_response(Gtk.ResponseType.CANCEL)
         result = box.run()
         box.destroy()
@@ -128,7 +134,9 @@ def main():
         picker.destroy()
     try:
         completed = launch(file, lambda label, path, note: dialog(
-            "Install or run with " + label + "?", repr(path) + "\n\n" + note +
+            "ALPHA Fusion · " + Path(path).name,
+            f"{Path(path).suffix.upper()}   ·   {GLib.format_size(Path(path).stat().st_size)}   ·   {label}\n"
+            + "Local source   " + repr(path) + "\nSignature   Unverified\n\n" + note +
             "\nContinue only if you trust the source.", True))
         if completed and Path(file).suffix.lower().startswith(".flatpak"):
             dialog("Flatpak installation completed", "Open the application from the GNOME app grid.")
