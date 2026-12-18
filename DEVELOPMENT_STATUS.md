@@ -6,7 +6,14 @@ Phase 1 research complete on `standard-2.0-development`. See the
 [upstream findings and architecture recommendation](docs/NATIVE_APPS_RESEARCH.md)
 and [development checklist](docs/native-apps/checklist.md). The recommendation
 uses Rust, GTK4 and Libadwaita with an unprivileged Linux sampler for Monitor
-and asynchronous GIO for Files. This phase changed documentation only.
+and asynchronous GIO for Files. The report records upstream license evidence,
+Linux support and reuse decisions for all five projects. This phase changed
+documentation only.
+
+- `bash standard/test.sh` passed on 18 December 2026 (32 tests plus shell
+  syntax checks). GTK smoke testing and ISO builds were outside this
+  documentation-only update. Upstream applications were reviewed from
+  published sources without builds or runtime benchmarks.
 
 ## Previous checkpoint
 

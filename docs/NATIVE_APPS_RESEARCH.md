@@ -8,11 +8,11 @@ were cloned and no reference application was built or benchmarked.
 
 | Project | Architecture and Linux support | Reuse decision | License |
 | --- | --- | --- | --- |
-| Argus | Rust workspace with separate collection, service, view logic and GPUI host crates. The application targets Windows 10/11 on x64 and ARM64, with Win32 performance, process and service APIs. No supported Linux release was identified. [README](https://github.com/Ray-lea/Argus) · [Cargo manifest](https://github.com/Ray-lea/Argus/blob/main/Cargo.toml) | Use the separation of sampling and presentation, resource histories and the process table as design references. The Windows backend and GPUI host have little direct value for a GTK Linux monitor. | AGPL-3.0-or-later |
-| RustyFiles | Rust workspace with shared core, platform adapters and a fork of GPUI. The macOS app has a Swift front end with a Rust bridge. Windows and macOS beta have downloads. The `rf-linux` crate is present on main, and upstream says the Linux port is in progress with no Linux download. [README](https://github.com/gelenmedya/rustyfiles/blob/main/README.md) · [Cargo manifest](https://github.com/gelenmedya/rustyfiles/blob/main/Cargo.toml) · [Linux tracking issue](https://github.com/gelenmedya/rustyfiles/issues/2466) | Use responsive dual panes, background I/O and queued transfers as references. Evaluate isolated, UI-independent components only for a demonstrated gap. For example, assess the separate archive reader for compatibility and extraction safety before adopting it. [rarchive](https://github.com/gelenmedya/rarchive) | MIT. Copyright Özer Güzel (gelenmedya). [License](https://github.com/gelenmedya/rustyfiles/blob/main/LICENSE) |
-| Resources | Native Linux Rust with GTK4, Libadwaita, Cargo and Meson. It separates process data into `lib/process_data`. The Flatpak declares a Wayland socket. Current main requests GTK 4.12 and Libadwaita 1.8. [README](https://github.com/nokyan/resources) · [Cargo manifest](https://github.com/nokyan/resources/blob/main/Cargo.toml) · [Flatpak manifest](https://github.com/flathub/net.nokyan.Resources) | Use its Linux device and process-data boundaries as references. Its process-data crate is a potential reuse candidate only if the license and dependency footprint fit. | GPL-3.0-or-later per Cargo |
-| COSMIC Files | Native Linux Rust and libcosmic, with Wayland and optional GIO-backed GVfs integration. Its manifest includes file watching, a thumbnailer and a completion-based I/O dependency with io_uring support. The UI and desktop features depend on the COSMIC stack. [README](https://github.com/pop-os/cosmic-files) · [Cargo manifest](https://github.com/pop-os/cosmic-files/blob/master/Cargo.toml) | The GIO/GVfs adapter and separation of thumbnailing from browsing inform the Files design. Reuse the distribution's GIO services directly and avoid adding a second UI stack. | GPL-3.0-only |
-| Mission Center | Linux Rust and GTK4/Libadwaita front end, Cargo and Meson build, and a separate Magpie collection backend. The upstream README describes device and process monitoring, systemd/OpenRC services and additional setup for per-process network monitoring. Linux Flatpak is available. [README](https://gitlab.com/mission-center-devs/mission-center/-/blob/main/README.md) · [Meson build](https://gitlab.com/mission-center-devs/mission-center/-/blob/main/meson.build) · [Flathub](https://flathub.org/apps/io.missioncenter.MissionCenter) | Treat Magpie as a possible separately packaged backend if advanced hardware coverage warrants the dependency. Check its API stability, footprint and exact component license before adopting it. | GPL-3.0-or-later for Mission Center. [COPYING](https://gitlab.com/mission-center-devs/mission-center/-/blob/main/COPYING) |
+| Argus | Rust workspace with separate collection, service, view logic and GPUI host crates. Supports Windows 10 22H2 and later on x64 and ARM64, with DirectX 11 and Win32 APIs. Linux is outside the documented support scope. [README](https://github.com/Ray-lea/Argus) · [Cargo manifest](https://github.com/Ray-lea/Argus/blob/main/Cargo.toml) | Study resource histories and process-table state in `argus-view-logic`, whose manifest describes logic independent of GPUI. Implement those patterns against GTK models and Linux counters. [View-logic manifest](https://github.com/Ray-lea/Argus/blob/main/crates/argus-view-logic/Cargo.toml) | AGPL-3.0-or-later per Cargo. [License](https://github.com/Ray-lea/Argus/blob/main/LICENSE) |
+| RustyFiles | Rust workspace with shared `rf-core`, platform adapters and a GPUI-based Windows interface. The macOS beta has a Swift front end and Rust bridge. The Linux port is in progress on main, with an `rf-linux` platform crate and no published Linux download listed in the README. [README](https://github.com/gelenmedya/rustyfiles/blob/main/README.md) · [Cargo manifest](https://github.com/gelenmedya/rustyfiles/blob/main/Cargo.toml) · [Linux adapter](https://github.com/gelenmedya/rustyfiles/blob/main/crates/rf-linux/Cargo.toml) | Use responsive dual panes, tabs and queued transfers as references. `rf-core` exposes sorting, filtering and navigation history. An isolated module is a candidate if GTK or GLib leaves a demonstrated gap and the behavior matches Linux filename and locale requirements. [Core module map](https://github.com/gelenmedya/rustyfiles/blob/main/crates/rf-core/src/lib.rs) | MIT. Copyright Özer Güzel (gelenmedya). [License](https://github.com/gelenmedya/rustyfiles/blob/main/LICENSE) |
+| Resources | Native Linux Rust with GTK4, Libadwaita, Cargo and Meson. The Flatpak declares a Wayland socket. The reviewed manifest requests GTK 4.12 and Libadwaita 1.8. The requested GitHub repository was archived on 12 May 2026. [README and archive notice](https://github.com/nokyan/resources) · [Cargo manifest](https://github.com/nokyan/resources/blob/main/Cargo.toml) · [Flatpak manifest](https://github.com/flathub/net.nokyan.Resources) | Closest reference for the Monitor UI toolkit and Linux sampling boundaries. The `process-data` crate is a reference for separating process collection, with its own GPL-3.0-or-later declaration. Its dependency footprint and maintenance would need review for direct reuse. [Process data manifest](https://github.com/nokyan/resources/blob/main/lib/process_data/Cargo.toml) | GPL-3.0-or-later per Cargo. [License](https://github.com/nokyan/resources/blob/main/LICENSE) |
+| COSMIC Files | Native Linux Rust and libcosmic, with Wayland and optional GIO-backed GVfs integration. Its manifest includes file watching, a separate thumbnailer and completion-based file I/O with io_uring support. [README](https://github.com/pop-os/cosmic-files) · [Cargo manifest](https://github.com/pop-os/cosmic-files/blob/master/Cargo.toml) | Study the mount adapter and thumbnailer boundary, and use the upstream regression checklist as a test reference. The adapter itself imports COSMIC and iced types, so call the system GIO services directly from ALPHA Files. [GVfs adapter](https://github.com/pop-os/cosmic-files/blob/master/src/mounter/gvfs.rs) · [Testing checklist](https://github.com/pop-os/cosmic-files/blob/master/TESTING.md) | GPL-3.0-only per Cargo. [License](https://github.com/pop-os/cosmic-files/blob/master/LICENSE) |
+| Mission Center | Native Linux Rust and GTK4/Libadwaita front end, built with Cargo and Meson. It launches or connects to the separate Magpie collector over local IPC. Linux distribution options include Flatpak, Snap and AppImage. Upstream documents NVTOP-backed GPU metrics, systemd/OpenRC services and extra setup for per-process network monitoring. [README](https://gitlab.com/mission-center-devs/mission-center/-/raw/main/README.md) · [Meson build](https://gitlab.com/mission-center-devs/mission-center/-/raw/main/meson.build) · [IPC client](https://gitlab.com/mission-center-devs/mission-center/-/raw/main/src/magpie_client/client.rs) · [Packages](https://missioncenter.io/) | Revisit Magpie only if advanced hardware coverage justifies a helper, its IPC and packaging costs. Verify protocol stability, permissions and dependency licenses before adoption. [Magpie entry point](https://gitlab.com/mission-center-devs/gng/-/raw/main/src/main.rs) | GPL-3.0-or-later in the reviewed Mission Center client and Magpie entry-point headers. [Mission Center COPYING](https://gitlab.com/mission-center-devs/mission-center/-/raw/main/COPYING) · [Magpie COPYING](https://gitlab.com/mission-center-devs/gng/-/raw/main/COPYING) |
 
 The upstream RustyFiles benchmark describes a warm-cache Windows test. It does
 not establish startup, memory or directory performance on ALPHA OS. No comparable
@@ -20,15 +20,15 @@ measurements were collected for the five projects. [RustyFiles benchmark](https:
 
 ## Recommended platform
 
-Use a Cargo workspace with two GTK4/Libadwaita applications, a small shared UI
-crate and separate testable backends. Use gtk-rs and gio-rs with GLib's main
-context for UI work. Keep the GTK and Libadwaita API baseline compatible with
+Use a Cargo workspace with two GTK4/Libadwaita applications and separate,
+testable backends. Share UI code when both apps need the same integration.
+Use gtk-rs and gio-rs with GLib's main context for UI work. Keep the GTK and Libadwaita API baseline compatible with
 Ubuntu 24.04 (GTK 4.14 and Libadwaita 1.5) until the supported minimum changes.
 Pin compatible bindings and test dependency resolution on the minimum image.
 Use Debian packaging and existing desktop launchers. This is a direction for
 future work. The current Python/GTK apps provide a behavioral baseline and
 should stay available while individual Rust components are validated.
-[gtk-rs bindings](https://github.com/gtk-rs/gtk4-rs) · [GTK package](https://packages.ubuntu.com/noble/libgtk-4-1) · [Libadwaita package](https://packages.ubuntu.com/noble/libadwaita-1-0)
+[gtk-rs bindings](https://github.com/gtk-rs/gtk4-rs) · [Ubuntu GTK package](https://packages.ubuntu.com/eu/source/noble/s390x/gtk4) · [Ubuntu Libadwaita package](https://lists.ubuntu.com/archives/noble-changes/2024-March/018563.html)
 
 ### ALPHA Monitor
 
@@ -36,32 +36,40 @@ should stay available while individual Rust components are validated.
   `/proc/meminfo`, per-process counters and Linux disk/network counters.
   Derive rates from successive snapshots and monotonic elapsed time. Report
   inaccessible counters and unsupported sensors explicitly.
-- Keep system, process and device sampling separate from row models and chart
-  rendering. Use bounded histories, reuse rows by process identity and slow
+- Read counters off the UI thread and publish the latest snapshot without
+  queueing stale samples. Keep system, process and device sampling separate
+  from row models and chart rendering. Use bounded histories, reuse rows by
+  PID and process start time, and slow
   polling when minimized. Start with procfs/sysfs and add UPower or
   systemd D-Bus and optional hardware adapters as coverage requires them.
 - Use `GtkColumnView` with sort and filter models and draw graphs with GTK.
-  Keep control actions separate from sampling. Confirm sensitive actions,
-  protect system processes, verify PID identity and use pidfds where supported.
-  Defer operations that require elevation until a narrowly scoped PolicyKit
-  action and its authorization behavior can be tested.
+  Keep control actions separate from sampling. Confirm termination, acquire a
+  pidfd, check the selected process's start time and signal through that
+  descriptor so PID reuse cannot redirect the signal. If the handle or
+  identity cannot be verified, report the action as unavailable. Let the
+  kernel enforce permissions and defer elevated operations. [Process start time](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html) · [Pidfd signaling](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)
 
 ### ALPHA Files
 
 - Represent locations with `GFile` so local paths and available GVfs URIs use the
   same navigation and enumeration interface. Use asynchronous batches,
   cancellables and request generations so leaving a location discards stale
-  results. Use `GtkColumnView` and `GtkGridView` so rows and cells are recycled.
+  results. Use each enumerator's child `GFile` as the operation target and
+  preserve native filenames even when their display labels are lossy. Use
+  `GtkColumnView` and `GtkGridView` so rows and cells are recycled.
   [GIO async enumeration](https://docs.gtk.org/gio/method.File.enumerate_children_async.html) · [GTK list widgets](https://docs.gtk.org/gtk4/section-list-widget.html)
-- Separate pane and tab state from a bounded transfer queue. Use GIO for
-  supported copy, move and Trash operations. Validate capabilities per mount,
-  preserve symlinks, surface conflicts and track partial results. For local
-  copies, stage in the destination filesystem and publish only after success,
-  with no implicit overwrite. Avoid deleting a move source until the
-  destination copy has succeeded. Remote providers may offer different guarantees.
+- Separate pane and tab state from a bounded transfer queue. GIO copies
+  individual files, so the queue owns directory traversal, conflict policy,
+  progress and cancellation. Preserve symlinks as links and track partial
+  results. For local copies, stage on the destination filesystem and publish
+  only after success with no implicit overwrite. For cross-filesystem moves,
+  delete the source only after the destination has been published. Surface
+  cleanup failures and check provider capabilities before offering Trash or
+  promising local-style transfer guarantees. [GIO copy limits](https://docs.gtk.org/gio/method.File.copy.html) · [GIO move behavior](https://docs.gtk.org/gio/method.File.move.html)
 - Defer thumbnails and previews until visible or requested. Bound memory and
-  worker concurrency. Open mounted storage through GIO and retain Nautilus as
-  a fallback while transfer and device coverage are incomplete.
+  worker concurrency. Use `GVolumeMonitor` for drives, volumes and mounts,
+  and keep Nautilus available while transfer and device coverage are incomplete.
+  [GIO volume monitor](https://docs.gtk.org/gio/class.VolumeMonitor.html)
 
 ## License and validation gates
 
