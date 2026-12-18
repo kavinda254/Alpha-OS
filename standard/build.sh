@@ -63,6 +63,8 @@ for payload in alpha/installed casper/filesystem; do
   xorriso -osirrox on -indev "$out" -extract "/$payload.squashfs" verify.sq
   cmp verify.sq "../original/tree/$payload.squashfs"
   if [[ $payload == alpha/* ]]; then
+    mkdir -p evidence
+    bash ../standard/verify-desktop.sh | tee -a integration.txt
     for source in ../standard/tools/{center,fusion,inspect_alpha}.py ../standard/power/{alpha_power,zram}.py; do
       unsquashfs -cat verify.sq "usr/share/alpha-standard/${source##*/}" | cmp - "$source"
       echo "Verified $source" | tee -a integration.txt
@@ -76,7 +78,7 @@ for payload in alpha/installed casper/filesystem; do
   fi
   rm verify.sq
 done
-mkdir evidence
+mkdir -p evidence
 for mode in bios uefi; do
   args=()
   cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd

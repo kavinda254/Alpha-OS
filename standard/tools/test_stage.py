@@ -18,7 +18,7 @@ class StageTests(unittest.TestCase):
         stage(self.root)
         stage(self.root)
         entries = list((self.root/"usr/share/applications").glob("*.desktop"))
-        self.assertEqual(len(entries), 5)
+        self.assertEqual(len(entries), 13)
         for name in ACTIONS:
             self.assertIn("center.py "+name, (entries[0].parent/f"alpha-standard-{name}.desktop").read_text())
 

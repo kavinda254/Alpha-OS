@@ -1,0 +1,7 @@
+{
+  "name": "ALPHA Island and Spaces",
+  "description": "Notifications, activity preferences and ALPHA Search",
+  "uuid": "alpha-island@alpha-os",
+  "shell-version": ["49", "50"],
+  "settings-schema": "org.alpha.desktop"
+}

@@ -1,0 +1,5 @@
+[org.gnome.shell]
+enabled-extensions=['dash-to-panel@jderose9.github.com', 'alpha-motion@alpha-os', 'alpha-island@alpha-os']
+
+[org.gnome.desktop.wm.keybindings]
+activate-window-menu=['<Alt>F3']

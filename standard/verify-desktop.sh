@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Run from result/ against the installed payload extracted from the final ISO.
+set -euo pipefail
+src=../standard/experience
+share=desktop/usr/share
+app=$share/alpha-standard
+ext=$share/gnome-shell/extensions
+schemas=$share/glib-2.0/schemas
+unsquashfs -no-progress -d desktop verify.sq usr/share/{alpha-standard,glib-2.0/schemas,gnome-shell/extensions/alpha-island@alpha-os}
+for file in "$app"/{engine,experience}.py "$ext"/alpha-island@alpha-os/{extension.js,metadata.json} "$schemas"/org.alpha.desktop.gschema.xml "$schemas"/99_alpha_standard.gschema.override; do
+  cmp "$file" "$src/${file##*/}"
+  echo "Verified $file"
+done
+for page in Island Motion Spaces Connect Shield Recovery Search Themes; do
+  unsquashfs -cat verify.sq "usr/share/applications/alpha-standard-${page,,}.desktop" | grep -Fx "Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py $page"
+done
+unsquashfs -ls verify.sq > files.txt
+for file in usr/bin/{timeshift-launcher,deja-dup,pkexec,flatpak,grub-script-check,gnome-extensions} usr/sbin/update-grub usr/share/gnome-shell/extensions/{alpha-motion@alpha-os/{extension,welcome},gsconnect@andyholmes.github.io/extension,dash-to-panel@jderose9.github.com/extension}.js; do
+  grep -Fx "squashfs-root/$file" files.txt
+done
+GSETTINGS_SCHEMA_DIR="$PWD/$schemas" xvfb-run -a /usr/bin/python3 -B "$src/gui_test.py" "$PWD/$app" evidence

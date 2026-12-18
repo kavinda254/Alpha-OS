@@ -1,6 +1,7 @@
 """Install desktop tools into an offline, trusted ALPHA root tree."""
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 
@@ -36,6 +37,22 @@ def stage(root, kind="installed"):
     for target in (app, entries, units):
         target.resolve().relative_to(root)
         target.mkdir(parents=True, exist_ok=True)
+    src = Path(__file__).parent/"experience"
+    schemas = root/"usr/share/glib-2.0/schemas"
+    extension = root/"usr/share/gnome-shell/extensions/alpha-island@alpha-os"
+    for folder, names in (
+        (app, ("experience.py", "engine.py")),
+        (extension, ("extension.js", "metadata.json")),
+        (schemas, ("org.alpha.desktop.gschema.xml", "99_alpha_standard.gschema.override")),
+    ):
+        folder.resolve().relative_to(root)
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            target = folder/name
+            target.unlink(missing_ok=True)
+            shutil.copyfile(src/name, target)
+    (schemas/"gschemas.compiled").resolve().relative_to(root)
+    subprocess.run(["glib-compile-schemas", str(schemas)], check=True)
     service = units/"alpha-zram.service"
     service.unlink(missing_ok=True)
     shutil.copyfile(Path(__file__).parent/"power/alpha-zram.service", service)
@@ -47,6 +64,11 @@ def stage(root, kind="installed"):
         shutil.copyfile(src, dest)
         dest.chmod(0o644)
     for key, title, command, icon in (
+        *((page.lower(), page, "experience.py "+page, icon) for page, icon in (
+            ("Island", "folder-download"), ("Motion", "preferences-desktop-effects"),
+            ("Spaces", "preferences-desktop-wallpaper"), ("Connect", "phone"),
+            ("Shield", "security-high"), ("Recovery", "drive-harddisk"),
+            ("Search", "system-search"), ("Themes", "preferences-desktop-theme"))),
         ("fusion", "Fusion", "fusion.py %f", "application-x-executable"),
         ("apps", "App Center", "center.py apps", "system-software-install"),
         ("hardware", "Hardware Center", "center.py hardware", "computer"),
