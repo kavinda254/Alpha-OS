@@ -2,7 +2,27 @@
 
 ## Current phase
 
-Phase 6 completes [standalone ALPHA Monitor](native-apps/monitor/README.md) on
+Phase 7 adds [standalone ALPHA Files](native-apps/files/README.md) on
+`standard-2.0-development`. The Rust, GTK4 and GIO explorer uses the shared
+ALPHA design system. It includes an adaptive sidebar, independent tab history,
+editable addresses and breadcrumbs, refresh and per-location search,
+virtualized grid and list views, four icon sizes, hidden files, light and dark
+appearance, persistent Favorites, and GVfs Recent and Trash. Directory
+enumeration is asynchronous and cancellable. The existing file manager remains
+the default.
+
+- The locked standalone release build, three unit tests and the GTK/GIO smoke
+  passed on Ubuntu 24.04 under Xvfb. The smoke covered 5,000 entries, cancellation
+  during navigation, escaped and non-UTF-8 paths, a permission error, tab
+  history, file association, real Recent and Trash, Favorites, and view and
+  theme controls. A separate release launch exercised tab and address shortcuts
+  at compact width.
+- `bash standard/test.sh` passed all 32 tests. The standard desktop and
+  existing native-app GTK smokes passed, as did the shared ALPHA design preview.
+
+## Previous checkpoints
+
+Phase 6 completed [standalone ALPHA Monitor](native-apps/monitor/README.md) on
 `standard-2.0-development`. It adds battery health and supported power readings,
 ALPHA Boost, startup application management, read-only system and user service
 inspection, a compact window, session resource history, configurable refresh,
@@ -11,8 +31,6 @@ The standalone Debian package has its own launcher and ALPHA icon and can be
 installed alongside the existing monitor. See the
 [Phase 6 completion report](docs/native-apps/phase-6-monitor.md) for test
 coverage, idle profiling, and remaining verification.
-
-## Previous checkpoints
 
 Phase 5 extended the standalone monitor with detailed performance dashboards.
 
@@ -75,10 +93,8 @@ motion.
 
 ## Next task
 
-Verify ALPHA Island pinning, the global shortcut, live systemd and Boost, and
-idle usage on ALPHA OS under GNOME Wayland with 4 GB RAM. Validate battery,
-CPU package power, GPU sensors, Wi-Fi signal, ZRAM and drive health on
-supported hardware. Verify runtime grouping with live Wine, Flatpak and
-Android workloads. Files cancellation
-during a real transfer, drag-and-drop and permission-denied handling remain open in the
-[development checklist](docs/native-apps/checklist.md).
+Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM. File
+operations, transfer cancellation, and drag-and-drop remain open. Track the
+other native app checks in the [development checklist](docs/native-apps/checklist.md).
+Monitor still needs live hardware telemetry and GNOME verification for ALPHA
+Island pinning and the global shortcut.

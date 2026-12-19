@@ -1,0 +1,17 @@
+[package]
+name = "alpha-files"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+alpha-design = { path = "../design-system" }
+gtk = { package = "gtk4", version = "0.8.2", features = ["v4_12"] }
+adw = { package = "libadwaita", version = "0.6.0", features = ["v1_4"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "symbols"

@@ -141,7 +141,9 @@ impl AppWindow {
         sidebar.connect_row_activated(move |sidebar, row| {
             sidebar.select_row(Some(row));
             if let Some(pages) = weak_pages.upgrade() {
-                pages.set_visible_child_name(&row.widget_name());
+                if let Some(page) = pages.child_by_name(&row.widget_name()) {
+                    pages.set_visible_child(&page);
+                }
             }
             if let Some(split) = weak_split.upgrade() {
                 if split.is_collapsed() {
@@ -170,6 +172,21 @@ impl AppWindow {
         child: &impl IsA<gtk::Widget>,
     ) -> gtk::ListBoxRow {
         self.pages.add_named(child, Some(name));
+        self.add_navigation_item(name, title, icon)
+    }
+
+    /// Use a single content area with navigation controlled by the application.
+    pub fn set_navigation_content(&self, child: &impl IsA<gtk::Widget>) {
+        self.pages.add_child(child);
+    }
+
+    /// Access the sidebar selection and activation signals for custom navigation.
+    pub fn navigation(&self) -> &gtk::ListBox {
+        &self.sidebar
+    }
+
+    /// Add a sidebar location whose activation is handled by the application.
+    pub fn add_navigation_item(&self, name: &str, title: &str, icon: &str) -> gtk::ListBoxRow {
         let contents = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         contents.append(&gtk::Image::from_icon_name(icon));
         let label = gtk::Label::new(Some(title));
