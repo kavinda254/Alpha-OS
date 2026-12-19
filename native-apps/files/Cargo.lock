@@ -17,6 +17,7 @@ dependencies = [
  "alpha-design",
  "gtk4",
  "libadwaita",
+ "libc",
 ]
 
 [[package]]

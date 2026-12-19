@@ -6,7 +6,7 @@ use gtk::{gio, glib};
 use crate::locations::folder_label;
 
 pub const ATTRIBUTES: &str =
-    "standard::name,standard::display-name,standard::type,standard::icon,standard::is-hidden,standard::size,standard::target-uri";
+    "standard::name,standard::display-name,standard::type,standard::icon,standard::is-hidden,standard::is-symlink,standard::size,standard::target-uri,id::file";
 
 pub struct Entry {
     pub file: gio::File,
@@ -17,6 +17,7 @@ pub struct Entry {
     pub hidden: bool,
     pub icon: gio::Icon,
     pub size: Option<u64>,
+    pub identity: Option<String>,
 }
 
 impl Entry {
@@ -42,6 +43,10 @@ impl Entry {
                 && info.has_attribute("standard::size"))
             .then(|| info.size().try_into().ok())
             .flatten(),
+            identity: (!recent && !info.is_symlink())
+                .then(|| info.attribute_string("id::file"))
+                .flatten()
+                .map(|id| id.to_string()),
         }
     }
 
@@ -56,6 +61,7 @@ impl Entry {
             hidden: false,
             icon: icon(true),
             size: None,
+            identity: None,
         }
     }
 }

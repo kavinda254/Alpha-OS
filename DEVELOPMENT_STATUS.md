@@ -2,7 +2,27 @@
 
 ## Current phase
 
-Phase 7 adds [standalone ALPHA Files](native-apps/files/README.md) on
+Phase 8 adds local file operations to
+[standalone ALPHA Files](native-apps/files/README.md) on
+`standard-2.0-development`. The explorer supports multi-selection, clipboard
+copy and cut, paste, move, rename, file and folder creation, drag-to-copy,
+Trash and restore, confirmed permanent deletion, file and folder properties,
+Unix permissions, Copy Path, Open With, and Open in Terminal. Copies are
+staged and conflicting names are preserved. Paste can keep both items under
+distinct names. Cross-filesystem moves keep a recovery copy in Trash.
+
+- The locked release build, six standalone tests and both GTK smokes passed
+  from a fresh Ubuntu 24.04 checkout. Disposable fixtures covered Sinhala
+  and Unicode names, pointer drag-and-drop, clipboard actions, permissions,
+  real Trash and restore, cancelled transfers, and confirmed deletion.
+  SHA256 matched for local, clipboard, and drag-and-drop copies.
+- A separate cross-filesystem test verified the destination SHA256 and the
+  original in Trash. All 32 standard tests and the existing desktop and
+  native-app GTK smoke suites passed.
+
+## Previous checkpoints
+
+Phase 7 added [standalone ALPHA Files](native-apps/files/README.md) on
 `standard-2.0-development`. The Rust, GTK4 and GIO explorer uses the shared
 ALPHA design system. It includes an adaptive sidebar, independent tab history,
 editable addresses and breadcrumbs, refresh and per-location search,
@@ -19,8 +39,6 @@ the default.
   at compact width.
 - `bash standard/test.sh` passed all 32 tests. The standard desktop and
   existing native-app GTK smokes passed, as did the shared ALPHA design preview.
-
-## Previous checkpoints
 
 Phase 6 completed [standalone ALPHA Monitor](native-apps/monitor/README.md) on
 `standard-2.0-development`. It adds battery health and supported power readings,
@@ -93,8 +111,9 @@ motion.
 
 ## Next task
 
-Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM. File
-operations, transfer cancellation, and drag-and-drop remain open. Track the
-other native app checks in the [development checklist](docs/native-apps/checklist.md).
+Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM,
+including clipboard and drag-and-drop interoperability with the existing
+file manager. Track the other native app checks in the
+[development checklist](docs/native-apps/checklist.md).
 Monitor still needs live hardware telemetry and GNOME verification for ALPHA
 Island pinning and the global shortcut.

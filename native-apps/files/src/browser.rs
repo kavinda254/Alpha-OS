@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -6,11 +7,14 @@ use gtk::{gdk, gio, glib};
 
 use crate::locations::{folder_label, History, Location};
 use crate::model::{Entry, Favorites, ATTRIBUTES};
+use crate::{file_actions, operations::Item};
+
+pub type DropFiles = Rc<dyn Fn(Vec<gio::File>, gio::File) -> bool>;
 
 pub struct Browser {
     pub root: gtk::Box,
     pub search: gtk::SearchEntry,
-    pub selection: gtk::SingleSelection,
+    pub selection: gtk::MultiSelection,
     favorites: Rc<Favorites>,
     history: RefCell<History>,
     job: RefCell<Option<gio::Cancellable>>,
@@ -30,6 +34,8 @@ pub struct Browser {
     status: gtk::Label,
     available: Cell<bool>,
     error: RefCell<Option<String>>,
+    context_menu: gtk::PopoverMenu,
+    restore_selection: RefCell<HashSet<glib::GString>>,
 }
 
 impl Browser {
@@ -37,6 +43,7 @@ impl Browser {
         initial: Location,
         favorites: Rc<Favorites>,
         icons: &gtk::Adjustment,
+        drop_files: DropFiles,
         location_changed: impl Fn(&Location) + 'static,
     ) -> Rc<Self> {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -105,13 +112,26 @@ impl Browser {
                 .into()
         });
         let sorted = gtk::SortListModel::new(Some(filtered.clone()), Some(sorter));
-        let selection = gtk::SingleSelection::new(Some(sorted));
-        selection.set_autoselect(false);
-        selection.set_can_unselect(true);
-        let list = gtk::ListView::new(Some(selection.clone()), Some(factory(icons, false)));
+        let selection = gtk::MultiSelection::new(Some(sorted));
+        let context_menu = gtk::PopoverMenu::from_model(Some(&file_actions::menu()));
+        context_menu.set_has_arrow(false);
+        context_menu.set_parent(&root);
+        let list = gtk::ListView::new(
+            Some(selection.clone()),
+            Some(factory(
+                icons,
+                false,
+                &selection,
+                &context_menu,
+                &drop_files,
+            )),
+        );
         list.set_widget_name("files-list");
         list.add_css_class("files-list");
-        let grid = gtk::GridView::new(Some(selection.clone()), Some(factory(icons, true)));
+        let grid = gtk::GridView::new(
+            Some(selection.clone()),
+            Some(factory(icons, true, &selection, &context_menu, &drop_files)),
+        );
         grid.set_widget_name("files-grid");
         grid.add_css_class("files-grid");
         grid.set_max_columns(12);
@@ -155,7 +175,19 @@ impl Browser {
             status,
             available: Cell::new(false),
             error: RefCell::new(None),
+            context_menu,
+            restore_selection: RefCell::new(HashSet::new()),
         });
+        for view in [list.upcast_ref::<gtk::Widget>(), grid.upcast_ref()] {
+            file_actions::shortcuts(view);
+            let weak = Rc::downgrade(&browser);
+            let drop_files = Rc::clone(&drop_files);
+            view.add_controller(drop_target(move |files| {
+                weak.upgrade()
+                    .and_then(|browser| browser.destination())
+                    .is_some_and(|destination| drop_files(files, destination))
+            }));
+        }
         let weak = Rc::downgrade(&browser);
         browser.search.connect_changed(move |search| {
             query.replace(glib::casefold(search.text()));
@@ -201,9 +233,10 @@ impl Browser {
         click(&edit, |browser| browser.edit_address());
         click(&browser.star, |browser| browser.toggle_favorite());
         let weak = Rc::downgrade(&browser);
-        browser.selection.connect_selected_notify(move |_| {
+        browser.selection.connect_selection_changed(move |_, _, _| {
             if let Some(browser) = weak.upgrade() {
                 browser.update_star();
+                browser.update_status();
             }
         });
         let weak = Rc::downgrade(&browser);
@@ -229,6 +262,17 @@ impl Browser {
 
     pub fn location(&self) -> Location {
         self.history.borrow().current().clone()
+    }
+
+    pub fn destination(&self) -> Option<gio::File> {
+        match self.location() {
+            Location::Folder(file) if self.available.get() && file.path().is_some() => Some(file),
+            _ => None,
+        }
+    }
+
+    pub fn selected(&self) -> Vec<Item> {
+        selected(&self.selection)
     }
 
     pub fn visit(self: &Rc<Self>, location: Location) {
@@ -273,6 +317,7 @@ impl Browser {
 
     pub fn refresh(self: &Rc<Self>) {
         self.cancel();
+        self.restore_selection.borrow_mut().clear();
         self.available.set(false);
         self.error.take();
         let location = self.location();
@@ -315,6 +360,7 @@ impl Browser {
                             Ok(enumerator) => {
                                 browser.available.set(true);
                                 browser.update_star();
+                                (browser.location_changed)(&browser.location());
                                 browser.load_batch(enumerator, callback_cancel, recent);
                             }
                             Err(error) => {
@@ -327,6 +373,35 @@ impl Browser {
         }
         self.update_star();
         self.update_status();
+    }
+
+    pub fn reload(self: &Rc<Self>) {
+        let selected = self
+            .selected()
+            .into_iter()
+            .map(|item| item.file.uri())
+            .collect();
+        self.refresh();
+        self.restore_selection.replace(selected);
+        if self.job.borrow().is_none() {
+            self.reselect();
+        }
+    }
+
+    fn reselect(&self) {
+        let selected = self.restore_selection.take();
+        if selected.is_empty() {
+            return;
+        }
+        for index in 0..self.selection.n_items() {
+            if self
+                .selection
+                .item(index)
+                .is_some_and(|object| selected.contains(&entry(&object).file.uri()))
+            {
+                self.selection.select_item(index, false);
+            }
+        }
     }
 
     fn load_batch(
@@ -377,6 +452,7 @@ impl Browser {
         self.spinner.stop();
         self.spinner.set_visible(false);
         self.error.replace(error);
+        self.reselect();
         self.update_status();
     }
 
@@ -387,6 +463,7 @@ impl Browser {
 
     fn update_status(&self) {
         let count = self.selection.n_items();
+        let selected = self.selection.selection().size();
         let text = if let Some(error) = self.error.borrow().as_ref() {
             error.clone()
         } else if self.spinner.is_spinning() && count == 0 {
@@ -395,6 +472,8 @@ impl Browser {
             "No matching items".into()
         } else if count == 0 && self.location() == Location::Favorites {
             "No favorite folders yet".into()
+        } else if selected > 0 {
+            format!("{selected} selected · {count} items")
         } else {
             format!("{count} {}", if count == 1 { "item" } else { "items" })
         };
@@ -482,10 +561,10 @@ impl Browser {
                     matches!(file.uri_scheme().as_deref(), Some("recent" | "trash"));
                 (!virtual_folder).then_some(file)
             }
-            Location::Favorites => self
-                .selection
-                .selected_item()
-                .map(|item| entry(&item).file.clone()),
+            Location::Favorites => {
+                let items = self.selected();
+                (items.len() == 1).then(|| items[0].file.clone())
+            }
             _ => None,
         }
     }
@@ -562,6 +641,7 @@ impl Browser {
 impl Drop for Browser {
     fn drop(&mut self) {
         self.cancel();
+        self.context_menu.unparent();
     }
 }
 
@@ -597,9 +677,18 @@ fn scroll(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
         .build()
 }
 
-fn factory(icons: &gtk::Adjustment, grid: bool) -> gtk::SignalListItemFactory {
+fn factory(
+    icons: &gtk::Adjustment,
+    grid: bool,
+    selection: &gtk::MultiSelection,
+    context: &gtk::PopoverMenu,
+    drop_files: &DropFiles,
+) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     let icons = icons.clone();
+    let selection = selection.downgrade();
+    let context = context.downgrade();
+    let drop_files = Rc::clone(drop_files);
     factory.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("list item");
         let orientation = if grid {
@@ -630,6 +719,81 @@ fn factory(icons: &gtk::Adjustment, grid: bool) -> gtk::SignalListItemFactory {
             size.add_css_class("dim-label");
             tile.append(&size);
         }
+        let gesture = gtk::GestureClick::new();
+        gesture.set_button(3);
+        let row = item.downgrade();
+        let model = selection.clone();
+        let menu = context.clone();
+        gesture.connect_pressed(move |gesture, _, x, y| {
+            let (Some(item), Some(selection), Some(menu)) =
+                (row.upgrade(), model.upgrade(), menu.upgrade())
+            else {
+                return;
+            };
+            let widget = gesture.widget();
+            let position = item.position();
+            if !selection.is_selected(position) {
+                selection.select_item(position, true);
+            }
+            if let Some(point) = menu.parent().and_then(|parent| {
+                widget.compute_point(&parent, &gtk::graphene::Point::new(x as f32, y as f32))
+            }) {
+                menu.set_pointing_to(Some(&gdk::Rectangle::new(
+                    point.x() as i32,
+                    point.y() as i32,
+                    1,
+                    1,
+                )));
+                menu.popup();
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
+        tile.add_controller(gesture);
+
+        let drag = gtk::DragSource::new();
+        drag.set_actions(gdk::DragAction::COPY);
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let row = item.downgrade();
+        let model = selection.clone();
+        drag.connect_prepare(move |_, _, _| {
+            let (Some(row), Some(selection)) = (row.upgrade(), model.upgrade()) else {
+                return None;
+            };
+            let position = row.position();
+            if !selection.is_selected(position) {
+                selection.select_item(position, true);
+            }
+            let files: Vec<_> = selected(&selection)
+                .into_iter()
+                .map(|item| item.file)
+                .collect();
+            (!files.is_empty()).then(|| file_actions::provider(&files, false))
+        });
+        tile.add_controller(drag);
+
+        let row = item.downgrade();
+        let drop_files = Rc::clone(&drop_files);
+        let target = drop_target(move |sources| {
+            let Some(object) = row.upgrade().and_then(|row| row.item()) else {
+                return false;
+            };
+            let folder = entry(&object);
+            folder.directory
+                && folder.file.path().is_some()
+                && drop_files(sources, folder.file.clone())
+        });
+        let row = item.downgrade();
+        target.connect_accept(move |_, drop| {
+            let folder = row
+                .upgrade()
+                .and_then(|row| row.item())
+                .is_some_and(|object| {
+                    let item = entry(&object);
+                    item.directory && item.file.path().is_some()
+                });
+            folder && drop.actions().contains(gdk::DragAction::COPY)
+        });
+        tile.add_controller(target);
         item.set_child(Some(&tile));
     });
     factory.connect_bind(move |_, item| {
@@ -656,4 +820,32 @@ fn factory(icons: &gtk::Adjustment, grid: bool) -> gtk::SignalListItemFactory {
         }
     });
     factory
+}
+
+fn selected(selection: &gtk::MultiSelection) -> Vec<Item> {
+    let set = selection.selection();
+    let Some((iter, first)) = gtk::BitsetIter::init_first(&set) else {
+        return Vec::new();
+    };
+    std::iter::once(first)
+        .chain(iter)
+        .filter_map(|index| {
+            let object = selection.item(index)?;
+            let entry = entry(&object);
+            Some(Item {
+                file: entry.file.clone(),
+                identity: entry.identity.clone(),
+            })
+        })
+        .collect()
+}
+
+fn drop_target(drop_files: impl Fn(Vec<gio::File>) -> bool + 'static) -> gtk::DropTarget {
+    let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+    target.connect_drop(move |_, value, _, _| {
+        value
+            .get::<gdk::FileList>()
+            .is_ok_and(|files| drop_files(files.files()))
+    });
+    target
 }

@@ -1,6 +1,8 @@
 mod browser;
+mod file_actions;
 mod locations;
 mod model;
+mod operations;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +57,7 @@ struct Files {
     view: gtk::DropDown,
     hidden: gtk::CheckButton,
     icons: gtk::Adjustment,
+    file_ui: file_actions::FileUi,
 }
 
 impl Files {
@@ -70,21 +73,40 @@ impl Files {
         let page_ref = glib::WeakRef::<adw::TabPage>::new();
         let page_handle = Rc::new(page_ref);
         let page_for_navigation = Rc::clone(&page_handle);
+        let drop_target = Rc::downgrade(self);
         let browser = Browser::new(
             location,
             Rc::clone(&self.favorites),
             &self.icons,
+            Rc::new(move |sources, folder| {
+                drop_target
+                    .upgrade()
+                    .is_some_and(|files| file_actions::drop_files(&files, sources, folder))
+            }),
             move |location| {
                 if let Some(page) = page_for_navigation.upgrade() {
                     page.set_title(&location.label());
                     if page.is_selected() {
                         if let Some(files) = weak.upgrade() {
                             files.sync_sidebar(location);
+                            file_actions::update(&files);
                         }
                     }
                 }
             },
         );
+        let weak = Rc::downgrade(self);
+        browser.selection.connect_selection_changed(move |_, _, _| {
+            if let Some(files) = weak.upgrade() {
+                file_actions::update(&files);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        browser.selection.connect_items_changed(move |_, _, _, _| {
+            if let Some(files) = weak.upgrade() {
+                file_actions::update(&files);
+            }
+        });
         browser.set_view(self.view.selected() == 1);
         browser.set_hidden(self.hidden.is_active());
         let page = self.tabs.append(&browser.root);
@@ -130,6 +152,14 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
     content.append(&bar);
     content.append(&tabs);
     shell.set_navigation_content(&content);
+    let file_ui = file_actions::FileUi::new(&shell.window, &content);
+    let file_menu = gtk::MenuButton::builder()
+        .icon_name("document-new-symbolic")
+        .tooltip_text("File actions")
+        .menu_model(&file_actions::menu())
+        .build();
+    file_menu.set_widget_name("files-actions");
+    shell.header.pack_end(&file_menu);
 
     let options = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
@@ -171,6 +201,7 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
         view,
         hidden,
         icons: gtk::Adjustment::new(ICON_SIZES[1], ICON_SIZES[0], ICON_SIZES[3], 16.0, 16.0, 0.0),
+        file_ui,
     });
 
     let weak = Rc::downgrade(&files);
@@ -189,6 +220,7 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
             if let Some(browser) = files.active() {
                 files.sync_sidebar(&browser.location());
             }
+            file_actions::update(&files);
         }
     });
     let weak = Rc::downgrade(&files);
@@ -262,6 +294,7 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
         ui::set_theme(&theme.display(), scheme);
     });
     shortcuts(app, &shell.window, &files);
+    file_actions::bind(&shell.window, &files);
     files.new_tab(Location::home());
     (shell.window, files)
 }

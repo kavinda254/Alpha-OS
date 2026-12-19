@@ -17,8 +17,8 @@ bash tests/smoke.sh
 ```
 
 Recent and Trash use GIO's GVfs backends. The GTK smoke test also needs
-Xvfb, D-Bus, and `desktop-file-utils`. It uses a temporary home and a disposable
-file association.
+Xvfb, D-Bus, `desktop-file-utils`, and `xdotool`. It uses a temporary home
+and disposable file and terminal associations.
 
 ## Browse
 
@@ -39,3 +39,27 @@ file association.
 
 GIO reads directory entries in cancellable batches. Grid and list views use
 virtualized GTK widgets to limit work in large folders.
+
+## Work with files
+
+Use the File Actions menu or right-click an item. Select several items with
+**Ctrl+click** or **Shift+click**. With the file view focused, **Ctrl+A**
+selects all visible items, **Ctrl+C** copies, **Ctrl+X** cuts, **Ctrl+V**
+pastes, **F2** renames, and **Alt+Enter** opens Properties.
+
+- Drag files onto a folder or onto empty space in a local directory to copy
+  them. Use Cut and Paste or enter a destination path in **Move to Folder**
+  to move them.
+- Paste skips conflicting names. **Paste and Keep Both** adds a numbered
+  suffix. Rename, creation, move, and Trash restore protect existing names.
+  A copy is staged before it appears at its final name. Copies of folders
+  use owner-only directory permissions. A move across filesystems publishes
+  the copy before moving the original to Trash. If Trash is unavailable, the
+  original stays in place. Cancel stops pending work and keeps any items
+  already completed.
+- **Delete** moves the selection to Trash. Restore from the top level of
+  Trash to the original parent folder. **Shift+Delete** asks for confirmation
+  before deleting the selection and any folder contents permanently.
+- Properties shows file details and supports editing local Unix permission
+  bits. Copy Path copies a local path or URI. Open With offers registered
+  applications, and Open in Terminal uses an installed desktop terminal.

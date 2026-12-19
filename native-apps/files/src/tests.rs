@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use model::Entry;
+use operations::{Conflict, Item, Transfer};
 
 fn find<W: IsA<gtk::Widget>>(root: &gtk::Widget, name: &str) -> W {
     fn find_widget(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
@@ -240,7 +241,7 @@ fn file_explorer_smoke() {
             .any(|file| file.equal(&gio::File::for_path(downloads.join("Read Me.txt"))))
     });
     visit_sidebar(2);
-    second.selection.set_selected(0);
+    second.selection.select_item(0, true);
     click(second_root, "files-favorite");
     until("Favorite removed", || second.selection.n_items() == 0);
 
@@ -253,5 +254,632 @@ fn file_explorer_smoke() {
     assert_eq!(files.tabs.n_pages(), 1);
     assert!(Rc::ptr_eq(&files.active().unwrap(), &browser));
     assert_eq!(browser.search.text(), "later");
+    window.destroy();
+}
+
+fn sha256(path: &std::path::Path) -> String {
+    let data = fs::read(path).unwrap();
+    glib::compute_checksum_for_data(glib::ChecksumType::Sha256, &data)
+        .unwrap()
+        .to_string()
+}
+
+struct Tree(std::path::PathBuf);
+
+impl Tree {
+    fn new() -> Self {
+        Self(glib::mkdtemp(std::env::temp_dir().join("alpha-files-operation-XXXXXX")).unwrap())
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn local_operations_preserve_conflicts_and_copy_bytes() {
+    use std::os::unix::fs::symlink;
+
+    let tree = Tree::new();
+    let source = tree.0.join("මූලාශ්‍රය");
+    let destination = tree.0.join("ගමනාන්තය");
+    let protected = tree.0.join("protected");
+    for dir in [&source, &destination, &protected] {
+        fs::create_dir(dir).unwrap();
+    }
+    let sentinel = protected.join("keep.txt");
+    fs::write(&sentinel, "outside the selected tree").unwrap();
+    let payload = source.join("සිංහල café 🐘.bin");
+    fs::write(&payload, vec![0x98; 2 * 1024 * 1024]).unwrap();
+    symlink(&protected, source.join("link")).unwrap();
+    let nested = source.join("ඇතුළත");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join(".hidden"), "nested user data").unwrap();
+    let original_hash = sha256(&payload);
+    let directory = gio::File::for_path(&destination);
+    let source_item = Item::new(gio::File::for_path(&source));
+    let cancel = gio::Cancellable::new();
+    let copy = operations::transfer(
+        std::slice::from_ref(&source_item),
+        &directory,
+        Transfer::Copy,
+        Conflict::Skip,
+        &cancel,
+    );
+    assert_eq!((copy.done, copy.failed), (1, 0), "{:?}", copy.details);
+    let copied = destination.join(source.file_name().unwrap());
+    assert_eq!(
+        sha256(&copied.join(payload.file_name().unwrap())),
+        original_hash
+    );
+    assert_eq!(
+        fs::read_to_string(copied.join("ඇතුළත/.hidden")).unwrap(),
+        "nested user data"
+    );
+    assert_eq!(fs::read_link(copied.join("link")).unwrap(), protected);
+    let modified = copied.join(payload.file_name().unwrap());
+    fs::write(&modified, "do not overwrite").unwrap();
+
+    let conflict = operations::transfer(
+        std::slice::from_ref(&source_item),
+        &directory,
+        Transfer::Copy,
+        Conflict::Skip,
+        &cancel,
+    );
+    assert_eq!((conflict.done, conflict.failed), (0, 1));
+    assert_eq!(fs::read_to_string(&modified).unwrap(), "do not overwrite");
+    let both = operations::transfer(
+        std::slice::from_ref(&source_item),
+        &directory,
+        Transfer::Copy,
+        Conflict::KeepBoth,
+        &cancel,
+    );
+    assert_eq!(both.done, 1, "{:?}", both.details);
+    let alternate = destination.join("මූලාශ්‍රය (2)");
+    assert_eq!(
+        sha256(&alternate.join(payload.file_name().unwrap())),
+        original_hash
+    );
+    let same = operations::transfer(
+        std::slice::from_ref(&source_item),
+        &gio::File::for_path(&nested),
+        Transfer::Copy,
+        Conflict::KeepBoth,
+        &cancel,
+    );
+    assert_eq!(same.failed, 1);
+    let alias = tree.0.join("alias");
+    symlink(&nested, &alias).unwrap();
+    assert_eq!(
+        operations::transfer(
+            std::slice::from_ref(&source_item),
+            &gio::File::for_path(alias),
+            Transfer::Move,
+            Conflict::Skip,
+            &cancel
+        )
+        .failed,
+        1
+    );
+
+    assert!(operations::create(&directory, "../escape", true, &cancel).is_err());
+    operations::create(&directory, "නව 📁", true, &cancel).unwrap();
+    operations::create(&directory, "නව 📄", false, &cancel).unwrap();
+    let file = Item::new(gio::File::for_path(destination.join("නව 📄")));
+    fs::write(destination.join("නව 📄"), "unchanged").unwrap();
+    assert!(operations::create(&directory, "නව 📄", false, &cancel).is_err());
+    assert!(operations::rename(&file, "නව 📁", &cancel).is_err());
+    operations::rename(&file, "නැවත.txt", &cancel).unwrap();
+    assert_eq!(
+        fs::read_to_string(destination.join("නැවත.txt")).unwrap(),
+        "unchanged"
+    );
+    let moved = operations::transfer(
+        std::slice::from_ref(&source_item),
+        &directory,
+        Transfer::Move,
+        Conflict::Skip,
+        &cancel,
+    );
+    assert_eq!(moved.failed, 1);
+    assert!(source.exists());
+
+    operations::delete(&Item::new(gio::File::for_path(&copied)), &cancel).unwrap();
+    assert!(!copied.exists());
+    assert_eq!(
+        fs::read_to_string(&sentinel).unwrap(),
+        "outside the selected tree"
+    );
+    let moved = operations::transfer(
+        &[source_item],
+        &directory,
+        Transfer::Move,
+        Conflict::Skip,
+        &cancel,
+    );
+    assert_eq!(moved.done, 1, "{:?}", moved.details);
+    assert!(!source.exists());
+    assert_eq!(
+        sha256(&copied.join(payload.file_name().unwrap())),
+        original_hash
+    );
+}
+
+#[test]
+fn cancellation_removes_the_staged_copy() {
+    let tree = Tree::new();
+    let source = tree.0.join("source");
+    let destination = tree.0.join("destination");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&destination).unwrap();
+    for index in 0..1500 {
+        fs::write(source.join(format!("data-{index:04}")), [0x55; 8192]).unwrap();
+    }
+    let cancel = gio::Cancellable::new();
+    let worker_cancel = cancel.clone();
+    let input = Item::new(gio::File::for_path(&source));
+    let output = gio::File::for_path(&destination);
+    let worker = std::thread::spawn(move || {
+        operations::transfer(
+            &[input],
+            &output,
+            Transfer::Copy,
+            Conflict::Skip,
+            &worker_cancel,
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while fs::read_dir(&destination).unwrap().next().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    cancel.cancel();
+    let report = worker.join().unwrap();
+    assert!(report.cancelled && report.done == 0);
+    assert!(fs::read_dir(&destination).unwrap().next().is_none());
+    assert_eq!(fs::read_dir(source).unwrap().count(), 1500);
+}
+
+#[test]
+fn permissions_apply_to_the_observed_inode_only() {
+    let tree = Tree::new();
+    let path = tree.0.join("mode");
+    fs::write(&path, "owner's file").unwrap();
+    let item = Item::new(gio::File::for_path(&path));
+    let cancel = gio::Cancellable::new();
+    let properties = operations::properties(&item, &cancel).unwrap();
+    operations::permissions(&item, &properties, 0, &cancel).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0);
+    operations::permissions(&item, &properties, 0o640, &cancel).unwrap();
+    fs::rename(&path, tree.0.join("original")).unwrap();
+    fs::write(&path, "replacement").unwrap();
+    assert!(operations::permissions(&item, &properties, 0o000, &cancel).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "replacement");
+}
+
+#[test]
+#[ignore = "requires two disposable directories on different filesystems"]
+fn cross_filesystem_move() {
+    use std::os::unix::fs::MetadataExt;
+
+    let fixture = std::path::PathBuf::from(std::env::var_os("ALPHA_FILES_TEST_ROOT").unwrap());
+    let home = glib::home_dir();
+    assert_eq!(home, fixture.join("home"));
+    let destination =
+        std::path::PathBuf::from(std::env::var_os("ALPHA_FILES_TEST_SECOND_VOLUME").unwrap());
+    assert!(destination
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with(".alpha-files-volume."));
+    assert!(fs::read_dir(&destination).unwrap().next().is_none());
+    assert_ne!(
+        fs::metadata(&home).unwrap().dev(),
+        fs::metadata(&destination).unwrap().dev()
+    );
+    let source = home.join("දෙවන වෙළුම.txt");
+    fs::write(&source, "cross-volume contents").unwrap();
+    let expected = sha256(&source);
+    let item = Item::new(gio::File::for_path(&source));
+    let cancel = gio::Cancellable::new();
+    let report = operations::transfer(
+        &[item],
+        &gio::File::for_path(&destination),
+        Transfer::Move,
+        Conflict::Skip,
+        &cancel,
+    );
+    assert_eq!(report.done, 1, "{:?}", report.details);
+    assert!(!source.exists());
+    assert_eq!(
+        sha256(&destination.join(source.file_name().unwrap())),
+        expected
+    );
+    let mut trashed = gio::File::for_uri("trash:///")
+        .enumerate_children(
+            "standard::name,trash::orig-path",
+            gio::FileQueryInfoFlags::NONE,
+            gio::Cancellable::NONE,
+        )
+        .unwrap();
+    assert!(trashed.any(|info| {
+        info.unwrap()
+            .attribute_byte_string("trash::orig-path")
+            .is_some_and(|path| path.as_bytes() == source.as_os_str().as_encoded_bytes())
+    }));
+}
+
+fn operation_dialog<W: IsA<gtk::Widget> + IsA<gtk::Window>>(name: &str) -> W {
+    let mut found = None;
+    until(name, || {
+        found = gtk::Window::list_toplevels()
+            .into_iter()
+            .find(|window| window.widget_name() == name && window.is_visible());
+        found.is_some()
+    });
+    found
+        .unwrap()
+        .downcast::<W>()
+        .unwrap_or_else(|_| panic!("wrong dialog type for {name}"))
+}
+
+fn respond(dialog: &adw::MessageDialog, response: &str) {
+    dialog.response(response);
+    dialog.destroy();
+}
+
+fn label_bounds(
+    widget: &gtk::Widget,
+    root: &gtk::Widget,
+    name: &str,
+) -> Option<gtk::graphene::Rect> {
+    if widget.is_mapped()
+        && widget
+            .downcast_ref::<gtk::Label>()
+            .is_some_and(|label| label.text() == name)
+    {
+        return widget
+            .compute_bounds(root)
+            .filter(|bounds| bounds.width() > 0.0 && bounds.height() > 0.0);
+    }
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        if let Some(bounds) = label_bounds(&widget, root, name) {
+            return Some(bounds);
+        }
+        child = widget.next_sibling();
+    }
+    None
+}
+
+fn drag_file(window: &adw::ApplicationWindow, origin: &str, target: &str) -> std::process::Child {
+    let widget = window.upcast_ref::<gtk::Widget>();
+    let mut points = None;
+    until("drag source and folder are rendered", || {
+        points = label_bounds(widget, widget, origin).zip(label_bounds(widget, widget, target));
+        points.is_some()
+    });
+    let (origin, target) = points.unwrap();
+    let search = std::process::Command::new("xdotool")
+        .args(["search", "--onlyvisible", "--name", "^ALPHA Files$"])
+        .output()
+        .unwrap();
+    assert!(search.status.success());
+    let window = std::str::from_utf8(&search.stdout)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap();
+    let x = |rect: gtk::graphene::Rect| (rect.x() + 24.0) as i32;
+    let y = |rect: gtk::graphene::Rect| (rect.y() + rect.height() / 2.0) as i32;
+    std::process::Command::new("xdotool")
+        .args([
+            "windowfocus",
+            "--sync",
+            window,
+            "mousemove",
+            "--window",
+            window,
+            &x(origin).to_string(),
+            &y(origin).to_string(),
+            "mousedown",
+            "1",
+            "sleep",
+            "0.1",
+            "mousemove",
+            "--window",
+            window,
+            &(x(origin) + 35).to_string(),
+            &y(origin).to_string(),
+            "sleep",
+            "0.15",
+            "mousemove",
+            "--window",
+            window,
+            &(x(origin) + 60).to_string(),
+            &y(origin).to_string(),
+            "sleep",
+            "0.2",
+            "mousemove",
+            "--window",
+            window,
+            &x(target).to_string(),
+            &y(target).to_string(),
+            "sleep",
+            "0.2",
+            "mousemove",
+            "--window",
+            window,
+            &(x(target) + 12).to_string(),
+            &y(target).to_string(),
+            "sleep",
+            "0.3",
+            "mouseup",
+            "1",
+        ])
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+#[ignore = "requires the disposable GTK and GIO session in tests/smoke.sh"]
+fn file_operations_smoke() {
+    let fixture = std::path::PathBuf::from(std::env::var_os("ALPHA_FILES_TEST_ROOT").unwrap());
+    assert_eq!(fixture.parent(), Some(std::path::Path::new("/tmp")));
+    assert!(fixture
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("alpha-files."));
+    let home = glib::home_dir();
+    assert_eq!(home, fixture.join("home"));
+    let source = home.join("ගොනු");
+    let destination = home.join("ලැබුණු");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&destination).unwrap();
+    let first = source.join("සිංහල.txt");
+    let second = source.join("café 🐘.txt");
+    fs::write(&first, "සිංහල Unicode content").unwrap();
+    fs::write(&second, "different content").unwrap();
+    let hash = sha256(&first);
+    let other_hash = sha256(&second);
+
+    adw::init().unwrap();
+    glib::set_prgname(Some("alpha-files"));
+    initialize();
+    let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+    app.register(gio::Cancellable::NONE).unwrap();
+    let (window, files) = build(&app);
+    window.present();
+    let browser = files.active().unwrap();
+    let action = |name: &str| {
+        let action = window.lookup_action(&format!("file-{name}")).unwrap();
+        until(name, || action.is_enabled());
+        action.activate(None);
+    };
+    let select = |name: &str, exclusively| {
+        let mut index = None;
+        until(name, || {
+            index = items(&browser).iter().position(|file| {
+                file.basename()
+                    .is_some_and(|file| file == std::path::Path::new(name))
+            });
+            index.is_some()
+        });
+        assert!(browser
+            .selection
+            .select_item(index.unwrap() as u32, exclusively));
+    };
+    let visit = |directory: &std::path::Path| {
+        browser.visit(Location::Folder(gio::File::for_path(directory)));
+    };
+    let name_dialog = |name: &str| {
+        let dialog: adw::MessageDialog = operation_dialog("files-name-dialog");
+        let entry: gtk::Entry = find(dialog.upcast_ref(), "files-operation-name");
+        entry.set_text(name);
+        respond(&dialog, "apply");
+    };
+    let close_report = || {
+        let dialog: adw::MessageDialog = operation_dialog("files-operation-results");
+        respond(&dialog, "close");
+    };
+
+    visit(&source);
+    select("සිංහල.txt", true);
+    select("café 🐘.txt", false);
+    assert_eq!(browser.selected().len(), 2);
+    action("copy");
+    visit(&destination);
+    action("paste");
+    until("SHA256-verified clipboard copy", || {
+        destination.join("café 🐘.txt").is_file()
+    });
+    assert_eq!(sha256(&destination.join("සිංහල.txt")), hash);
+    assert_eq!(sha256(&destination.join("café 🐘.txt")), other_hash);
+    assert!(first.exists() && second.exists());
+    fs::write(destination.join("සිංහල.txt"), "destination contents").unwrap();
+    action("paste");
+    close_report();
+    assert_eq!(
+        fs::read_to_string(destination.join("සිංහල.txt")).unwrap(),
+        "destination contents"
+    );
+    action("paste-keep-both");
+    until("keep both", || {
+        destination.join("café 🐘 (2).txt").is_file()
+    });
+    assert_eq!(sha256(&destination.join("සිංහල (2).txt")), hash);
+
+    action("new-folder");
+    name_dialog("නව ෆෝල්ඩරය");
+    let moved_to = destination.join("නව ෆෝල්ඩරය");
+    until("new Sinhala folder", || moved_to.is_dir());
+    action("new-file");
+    name_dialog("නව ගොනුව.txt");
+    let created = destination.join("නව ගොනුව.txt");
+    until("new Sinhala file", || created.is_file());
+    select("නව ගොනුව.txt", true);
+    action("rename");
+    name_dialog("නම වෙනස්.txt");
+    let renamed = destination.join("නම වෙනස්.txt");
+    until("renamed Sinhala file", || {
+        renamed.is_file() && !created.exists()
+    });
+    select("නම වෙනස්.txt", true);
+    action("cut");
+    visit(&moved_to);
+    action("paste");
+    let moved = moved_to.join("නම වෙනස්.txt");
+    until("clipboard move", || moved.is_file() && !renamed.exists());
+
+    select("නම වෙනස්.txt", true);
+    action("copy-path");
+    let clipboard = window.clipboard();
+    let copied = Rc::new(RefCell::new(None));
+    let result = Rc::clone(&copied);
+    clipboard.read_text_async(gio::Cancellable::NONE, move |text| {
+        result.replace(text.unwrap());
+    });
+    until("clipboard path", || {
+        copied
+            .borrow()
+            .as_ref()
+            .is_some_and(|text| text.as_str() == moved.to_string_lossy())
+    });
+    action("properties");
+    let dialog: adw::MessageDialog = operation_dialog("files-properties");
+    assert!(dialog.body().contains("නම වෙනස්.txt"));
+    let mode: gtk::Entry = find(dialog.upcast_ref(), "files-permissions-mode");
+    mode.set_text("640");
+    respond(&dialog, "apply");
+    until("changed mode", || {
+        fs::metadata(&moved).unwrap().permissions().mode() & 0o777 == 0o640
+    });
+
+    visit(&source);
+    select("සිංහල.txt", true);
+    action("open-with");
+    let dialog: adw::MessageDialog = operation_dialog("files-open-with");
+    respond(&dialog, "open");
+    until("application selected in Open With", || {
+        fixture.join("opened").is_file()
+    });
+    action("terminal");
+    until("terminal launched in local folder", || {
+        fs::read_to_string(fixture.join("terminal-directory"))
+            .is_ok_and(|path| path.trim() == source.to_string_lossy())
+    });
+
+    let drop_folder = source.join("Drop target");
+    fs::create_dir(&drop_folder).unwrap();
+    browser.refresh();
+    find::<gtk::DropDown>(window.upcast_ref(), "files-layout").set_selected(1);
+    select("සිංහල.txt", true);
+    let mut drag = drag_file(&window, "සිංහල.txt", "Drop target");
+    until("pointer drag copied into the folder", || {
+        drop_folder.join("සිංහල.txt").is_file()
+    });
+    assert!(drag.wait().unwrap().success());
+    assert_eq!(sha256(&drop_folder.join("සිංහල.txt")), hash);
+    assert_eq!(sha256(&first), hash);
+
+    let external = gdk::ContentProvider::for_bytes(
+        "text/uri-list",
+        &glib::Bytes::from_owned(
+            format!("{}\r\n", gio::File::for_path(&second).uri()).into_bytes(),
+        ),
+    );
+    window.clipboard().set_content(Some(&external)).unwrap();
+    visit(&drop_folder);
+    action("paste");
+    until("paste an external URI list", || {
+        drop_folder.join("café 🐘.txt").is_file()
+    });
+    assert_eq!(sha256(&drop_folder.join("café 🐘.txt")), other_hash);
+
+    visit(&source);
+    fs::write(source.join("Move picker.txt"), "move action").unwrap();
+    browser.refresh();
+    select("Move picker.txt", true);
+    action("move");
+    name_dialog(drop_folder.to_str().unwrap());
+    until("move through the destination dialog", || {
+        drop_folder.join("Move picker.txt").is_file()
+    });
+    assert!(!source.join("Move picker.txt").exists());
+
+    visit(&moved_to);
+    select("නම වෙනස්.txt", true);
+    action("trash");
+    until("moved to real Trash", || !moved.exists());
+    let trash = gio::File::for_uri("trash:///");
+    browser.visit(Location::Folder(trash.clone()));
+    select("නම වෙනස්.txt", true);
+    fs::write(&moved, "new user file").unwrap();
+    action("restore");
+    close_report();
+    assert_eq!(fs::read_to_string(&moved).unwrap(), "new user file");
+    fs::remove_file(&moved).unwrap();
+    select("නම වෙනස්.txt", true);
+    action("restore");
+    until("restored from real Trash", || {
+        moved.is_file() && browser.selection.n_items() == 0
+    });
+    assert_eq!(
+        fs::metadata(&moved).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+
+    visit(&destination);
+    select("නව ෆෝල්ඩරය", true);
+    action("properties");
+    let dialog: adw::MessageDialog = operation_dialog("files-properties");
+    assert!(dialog.body().contains("Folder"));
+    respond(&dialog, "close");
+    action("delete");
+    let confirmation: adw::MessageDialog = operation_dialog("files-confirm-delete");
+    respond(&confirmation, "cancel");
+    assert!(moved.is_file());
+    action("delete");
+    let confirmation: adw::MessageDialog = operation_dialog("files-confirm-delete");
+    assert!(confirmation.body().contains("නව ෆෝල්ඩරය"));
+    respond(&confirmation, "delete");
+    until("confirmed recursive deletion", || !moved_to.exists());
+
+    visit(&source);
+    let recovery = source.join("ප්‍රතිසාධනය");
+    fs::create_dir(&recovery).unwrap();
+    fs::write(recovery.join("keep.txt"), "recover this directory").unwrap();
+    browser.refresh();
+    select("ප්‍රතිසාධනය", true);
+    action("trash");
+    until("folder in Trash", || !recovery.exists());
+    browser.visit(Location::Folder(trash.clone()));
+    select("ප්‍රතිසාධනය", true);
+    action("restore");
+    until("directory restored from Trash", || {
+        recovery.join("keep.txt").is_file()
+    });
+    assert_eq!(
+        fs::read_to_string(recovery.join("keep.txt")).unwrap(),
+        "recover this directory"
+    );
+    visit(&source);
+    select("ප්‍රතිසාධනය", true);
+    action("trash");
+    until("folder in Trash again", || !recovery.exists());
+    browser.visit(Location::Folder(trash));
+    select("ප්‍රතිසාධනය", true);
+    action("delete");
+    let confirmation: adw::MessageDialog = operation_dialog("files-confirm-delete");
+    respond(&confirmation, "delete");
+    until("confirmed deletion from Trash", || {
+        browser.selection.n_items() == 0
+    });
+    assert_eq!(sha256(&first), hash);
+    assert_eq!(sha256(&second), other_hash);
     window.destroy();
 }
