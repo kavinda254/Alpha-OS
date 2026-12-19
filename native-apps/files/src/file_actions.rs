@@ -33,6 +33,12 @@ enum Command {
     OpenWith,
     Terminal,
     SelectAll,
+    BatchRename,
+    FolderLabel,
+    Checksum,
+    Compress,
+    Extract,
+    CopyOther,
 }
 
 const COMMANDS: &[(Command, &str, &str, &str)] = &[
@@ -72,11 +78,32 @@ const COMMANDS: &[(Command, &str, &str, &str)] = &[
     (Command::OpenWith, "open-with", "Open With…", ""),
     (Command::Terminal, "terminal", "Open in Terminal", ""),
     (Command::SelectAll, "select-all", "Select All", "<Control>a"),
+    (
+        Command::BatchRename,
+        "batch-rename",
+        "Batch Rename…",
+        "<Shift>F2",
+    ),
+    (
+        Command::FolderLabel,
+        "folder-label",
+        "Folder Color and Label…",
+        "",
+    ),
+    (
+        Command::Checksum,
+        "checksum",
+        "SHA-256 Checksums…",
+        "<Control><Alt>c",
+    ),
+    (Command::Compress, "compress", "Compress…", ""),
+    (Command::Extract, "extract", "Extract Archive…", ""),
+    (Command::CopyOther, "copy-other", "Copy to Other Pane", ""),
 ];
 
 pub fn menu() -> gio::Menu {
     let menu = gio::Menu::new();
-    for range in [0..2, 2..8, 8..11, 11..16] {
+    for range in [0..2, 2..8, 8..11, 11..16, 16..COMMANDS.len()] {
         let group = gio::Menu::new();
         for (_, name, title, _) in &COMMANDS[range] {
             group.append(Some(title), Some(&format!("win.file-{name}")));
@@ -146,8 +173,16 @@ impl FileUi {
         }
     }
 
-    fn message(&self, text: &str) {
+    pub(crate) fn message(&self, text: &str) {
         self.overlay.add_toast(adw::Toast::new(text));
+    }
+
+    pub(crate) fn parent(&self) -> Option<adw::ApplicationWindow> {
+        self.window.upgrade()
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.job.borrow().is_some() || self.transfers.busy()
     }
 
     fn cancel(&self) {
@@ -283,7 +318,21 @@ pub fn update(files: &Files) {
             Command::Trash => local && count > 0 && can_change_files,
             Command::Copy => count > 0 && !trash,
             Command::Path => count > 0,
-            Command::Rename => local && count == 1 && can_change_files,
+            Command::Rename => local && count > 0 && can_change_files,
+            Command::BatchRename => local && count > 1 && can_change_files,
+            Command::FolderLabel => {
+                count == 1
+                    && browser.as_ref().is_some_and(|browser| {
+                        browser
+                            .selected()
+                            .first()
+                            .is_some_and(|item| item.directory)
+                    })
+            }
+            Command::Compress => local && count > 0 && can_change_files,
+            Command::Extract => local && count == 1 && can_change_files,
+            Command::Checksum => local && count > 0 && can_change_files,
+            Command::CopyOther => local && count > 0 && other_destination(files).is_some(),
             Command::Paste | Command::KeepBoth => local && paste,
             Command::Restore => can_restore && can_change_files,
             Command::Delete => (local || trash) && count > 0 && can_change_files,
@@ -328,6 +377,10 @@ fn run(files: &Rc<Files>, command: Command) {
             });
         }
         Command::Rename => {
+            if items.len() > 1 {
+                batch_rename(files, items);
+                return;
+            }
             let Some(item) = items.into_iter().next() else {
                 return;
             };
@@ -346,6 +399,70 @@ fn run(files: &Rc<Files>, command: Command) {
                     });
                 }
             });
+        }
+        Command::BatchRename => batch_rename(files, items),
+        Command::FolderLabel => {
+            if let Some(item) = items.first() {
+                decorate(files, &item.file);
+            }
+        }
+        Command::Checksum => checksums(files, items),
+        Command::Compress => {
+            if let Some(folder) = destination {
+                prompt(
+                    &window,
+                    "Compress",
+                    "Archive name",
+                    "Archive.zip",
+                    "Compress",
+                    move |name| {
+                        let Some(files) = weak.upgrade() else { return };
+                        let (folder, items) = (folder.clone(), items.clone());
+                        one(&files, "Compressing…", &name.clone(), move |cancel| {
+                            ops::archives::compress(&items, &folder, &name, cancel)
+                        });
+                    },
+                );
+            }
+        }
+        Command::Extract => {
+            if let (Some(folder), Some(item)) = (destination, items.into_iter().next()) {
+                let basename = item.file.basename().unwrap_or_default();
+                let label = basename.to_string_lossy();
+                let lower = label.to_ascii_lowercase();
+                let initial = [
+                    ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".zip", ".tar", ".tgz",
+                ]
+                .iter()
+                .find(|suffix| lower.ends_with(**suffix))
+                .map_or(label.as_ref(), |suffix| {
+                    &label[..label.len() - suffix.len()]
+                });
+                let initial = if initial.is_empty() || initial == label {
+                    "Extracted"
+                } else {
+                    initial
+                };
+                prompt(
+                    &window,
+                    "Extract archive",
+                    "Destination folder name",
+                    initial,
+                    "Extract",
+                    move |name| {
+                        let Some(files) = weak.upgrade() else { return };
+                        let (folder, item) = (folder.clone(), item.clone());
+                        one(&files, "Extracting…", &name.clone(), move |cancel| {
+                            ops::archives::extract(&item, &folder, &name, cancel)
+                        });
+                    },
+                );
+            }
+        }
+        Command::CopyOther => {
+            if let Some(folder) = other_destination(files) {
+                transfer(files, items, folder, Transfer::Copy, Conflict::Ask, None);
+            }
         }
         Command::Copy | Command::Cut => {
             let cut = matches!(command, Command::Cut);
@@ -701,10 +818,199 @@ fn close_if_idle(files: &Files) {
 }
 
 fn refresh_browsers(files: &Files) {
-    for browser in files.pages.borrow().values() {
+    for browser in files.browsers(true) {
         browser.reload();
     }
     update(files);
+}
+
+fn other_destination(files: &Files) -> Option<gio::File> {
+    let (_, tab) = files.current_tab()?;
+    if tab.right_active.get() {
+        tab.left.destination()
+    } else {
+        tab.right.borrow().as_ref()?.destination()
+    }
+}
+
+fn batch_rename(files: &Rc<Files>, items: Vec<Item>) {
+    let Some(window) = files.file_ui.parent() else {
+        return;
+    };
+    let dialog = adw::MessageDialog::new(
+        Some(&window),
+        Some("Batch rename"),
+        Some("Rename with a prefix and a sequence number."),
+    );
+    dialog.set_widget_name("files-batch-rename");
+    let field = gtk::Entry::builder()
+        .text("File-")
+        .placeholder_text("Prefix")
+        .activates_default(true)
+        .build();
+    field.set_widget_name("files-batch-prefix");
+    field.update_property(&[gtk::accessible::Property::Label("Name prefix")]);
+    let preview = gtk::Label::builder()
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .build();
+    preview.set_widget_name("files-batch-preview");
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.append(&field);
+    content.append(&preview);
+    dialog.set_extra_child(Some(&content));
+    dialog.add_responses(&[("cancel", "Cancel"), ("rename", "Rename")]);
+    dialog.set_close_response("cancel");
+    dialog.set_default_response(Some("rename"));
+    let weak = dialog.downgrade();
+    let preview_items = items.clone();
+    let update_preview = move |field: &gtk::Entry| {
+        let Some(dialog) = weak.upgrade() else { return };
+        let names = ops::numbered_names(&preview_items, &field.text(), 5);
+        dialog.set_response_enabled("rename", names.is_ok());
+        match names {
+            Ok(names) => {
+                let mut lines: Vec<_> = preview_items
+                    .iter()
+                    .zip(&names)
+                    .map(|(item, target)| {
+                        format!(
+                            "{} → {}",
+                            item.file.basename().unwrap_or_default().to_string_lossy(),
+                            target.to_string_lossy()
+                        )
+                    })
+                    .collect();
+                if preview_items.len() > lines.len() {
+                    lines.push(format!("And {} more", preview_items.len() - lines.len()));
+                }
+                preview.set_label(&lines.join("\n"));
+            }
+            Err(error) => preview.set_label(&error),
+        }
+    };
+    update_preview(&field);
+    field.connect_changed(update_preview);
+    let weak = Rc::downgrade(files);
+    dialog.connect_response(Some("rename"), move |_, _| {
+        let Some(files) = weak.upgrade() else { return };
+        let prefix = field.text().to_string();
+        let items = items.clone();
+        one(&files, "Renaming…", "Selection", move |cancel| {
+            let names = ops::numbered_names(&items, &prefix, items.len())?;
+            ops::batch_rename(&items, &names, cancel)
+        });
+    });
+    dialog.present();
+}
+
+fn decorate(files: &Rc<Files>, folder: &gio::File) {
+    let Some(window) = files.file_ui.parent() else {
+        return;
+    };
+    if !crate::preferences::persistable(folder) {
+        files
+            .file_ui
+            .message("This folder cannot be saved in preferences.");
+        return;
+    }
+    let (label, color) = files.preferences.decoration(folder);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let field = gtk::Entry::builder()
+        .text(label)
+        .placeholder_text("Folder label")
+        .max_length(80)
+        .build();
+    field.set_widget_name("files-folder-tag");
+    field.update_property(&[gtk::accessible::Property::Label("Folder label")]);
+    let colors: Vec<_> = crate::preferences::COLORS
+        .iter()
+        .map(|option| option.0)
+        .collect();
+    let select = gtk::DropDown::from_strings(&colors);
+    select.set_widget_name("files-folder-color");
+    select.set_selected(color as u32);
+    select.update_property(&[gtk::accessible::Property::Label("Folder color")]);
+    content.append(&field);
+    content.append(&select);
+    let dialog = adw::MessageDialog::new(Some(&window), Some("Folder color and label"), None);
+    dialog.set_widget_name("files-folder-decoration");
+    dialog.set_extra_child(Some(&content));
+    dialog.add_responses(&[("cancel", "Cancel"), ("save", "Save")]);
+    dialog.set_close_response("cancel");
+    dialog.set_default_response(Some("save"));
+    let weak = Rc::downgrade(files);
+    let folder = folder.clone();
+    dialog.connect_response(Some("save"), move |_, _| {
+        let Some(files) = weak.upgrade() else { return };
+        match files
+            .preferences
+            .decorate(&folder, &field.text(), select.selected() as usize)
+        {
+            Ok(()) => {
+                crate::sidebar::rebuild(&files);
+                refresh_browsers(&files);
+            }
+            Err(error) => files
+                .file_ui
+                .message(&format!("Could not save the folder label. {error}")),
+        }
+    });
+    dialog.present();
+}
+
+fn checksums(files: &Rc<Files>, items: Vec<Item>) {
+    use std::sync::{Arc, Mutex};
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let results = Arc::clone(&output);
+    let weak = Rc::downgrade(files);
+    start(
+        files,
+        "Calculating checksums…",
+        move |cancel| {
+            ops::batch(&items, cancel, |item, cancel| {
+                let digest = ops::checksum(item, cancel)?;
+                output
+                    .lock()
+                    .unwrap()
+                    .push(format!("{digest}  {}", item.file.parse_name()));
+                Ok(())
+            })
+        },
+        move |report| {
+            let Some(files) = weak.upgrade() else { return };
+            if report.cancelled || files.file_ui.closing.get() || report.done == 0 {
+                return;
+            }
+            let Some(window) = files.file_ui.parent() else {
+                return;
+            };
+            let text = std::mem::take(&mut *results.lock().unwrap()).join("\n");
+            let view = gtk::TextView::builder()
+                .editable(false)
+                .monospace(true)
+                .wrap_mode(gtk::WrapMode::Char)
+                .build();
+            view.set_widget_name("files-checksums-text");
+            view.buffer().set_text(&text);
+            let scroll = gtk::ScrolledWindow::builder()
+                .min_content_height(150)
+                .min_content_width(260)
+                .child(&view)
+                .build();
+            let dialog = adw::MessageDialog::new(Some(&window), Some("SHA-256 checksums"), None);
+            dialog.set_widget_name("files-checksums");
+            dialog.set_extra_child(Some(&scroll));
+            dialog.add_responses(&[("close", "Close"), ("copy", "Copy Checksums")]);
+            dialog.set_close_response("close");
+            dialog.set_default_response(Some("close"));
+            dialog.connect_response(Some("copy"), move |dialog, _| {
+                dialog.clipboard().set_text(&text)
+            });
+            dialog.present();
+        },
+    );
 }
 
 fn show_report(ui: &FileUi, report: &Report) {
@@ -734,7 +1040,7 @@ fn show_report(ui: &FileUi, report: &Report) {
     }
 }
 
-fn prompt(
+pub(crate) fn prompt(
     window: &adw::ApplicationWindow,
     title: &str,
     field: &str,

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ffi::{CString, OsStr, OsString};
 use std::fs;
 use std::io;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use gio::prelude::*;
 use gtk::{gio, glib};
 
+pub mod archives;
 pub mod streaming;
 
 const NOFOLLOW: gio::FileQueryInfoFlags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
@@ -33,6 +35,7 @@ pub enum Conflict {
 pub struct Item {
     pub file: gio::File,
     pub identity: Option<String>,
+    pub directory: bool,
 }
 
 impl Item {
@@ -40,6 +43,7 @@ impl Item {
         Self {
             file,
             identity: None,
+            directory: false,
         }
     }
 
@@ -112,6 +116,106 @@ pub fn transfer(
 ) -> Report {
     let control = streaming::Control::with_cancel(cancel.clone());
     streaming::run(items, destination, kind, conflict, &control)
+}
+
+pub fn numbered_names(items: &[Item], prefix: &str, limit: usize) -> Result<Vec<OsString>, String> {
+    filename(prefix)?;
+    let digits = items.len().to_string().len().max(3);
+    items
+        .iter()
+        .take(limit)
+        .enumerate()
+        .map(|(i, item)| {
+            let name = item.file.basename().ok_or("An item has no filename.")?;
+            let mut target = OsString::from(format!("{prefix}{:0digits$}", i + 1));
+            if let Some(extension) = name.extension().filter(|_| !item.directory) {
+                target.push(".");
+                target.push(extension);
+            }
+            Ok(target)
+        })
+        .collect()
+}
+
+pub fn batch_rename(
+    items: &[Item],
+    names: &[OsString],
+    cancel: &gio::Cancellable,
+) -> Result<(), String> {
+    if items.len() != names.len() {
+        return Err("Every selected item needs a new name.".into());
+    }
+    let mut targets = HashSet::new();
+    let mut plan = Vec::new();
+    for (item, name) in items.iter().zip(names) {
+        item.check(cancel)?;
+        let source = local_item(&item.file)?;
+        let target = source.with_file_name(checked_filename(name)?);
+        if !targets.insert(target.clone()) {
+            return Err("Two items would have the same name.".into());
+        }
+        if source != target {
+            check_vacant(&target)?;
+            plan.push((item, source, target));
+        }
+    }
+    let mut done = Vec::new();
+    for (item, source, target) in &plan {
+        let result = item
+            .check(cancel)
+            .and_then(|()| rename_exclusive(source, target).map_err(conflict_error));
+        if let Err(mut failure) = result {
+            for (original, renamed) in done.into_iter().rev() {
+                if let Err(err) = rename_exclusive(renamed, original) {
+                    failure.push_str(&format!(
+                        "\n{} remains at its new name. {err}",
+                        renamed.display()
+                    ));
+                }
+            }
+            return Err(failure);
+        }
+        done.push((source.as_path(), target.as_path()));
+    }
+    Ok(())
+}
+
+pub fn checksum(item: &Item, cancel: &gio::Cancellable) -> Result<String, String> {
+    use std::io::Read;
+    item.check(cancel)?;
+    let path = local_item(&item.file)?;
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(error)?;
+    let original = file.metadata().map_err(error)?;
+    if !original.is_file() {
+        return Err("Choose a regular file.".into());
+    }
+    let mut digest =
+        glib::Checksum::new(glib::ChecksumType::Sha256).ok_or("SHA-256 is unavailable.")?;
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        check_cancel(cancel)?;
+        let count = file.read(&mut buffer).map_err(error)?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    let final_info = file.metadata().map_err(error)?;
+    if original.len() != final_info.len()
+        || original.modified().ok() != final_info.modified().ok()
+        || (original.ctime(), original.ctime_nsec())
+            != (final_info.ctime(), final_info.ctime_nsec())
+    {
+        return Err("The file changed while its checksum was calculated.".into());
+    }
+    digest
+        .string()
+        .map(|text| text.to_string())
+        .ok_or("Could not calculate SHA-256.".into())
 }
 
 pub fn create(
@@ -335,10 +439,18 @@ fn local_item(file: &gio::File) -> Result<PathBuf, String> {
 }
 
 fn filename(name: &str) -> Result<&OsStr, String> {
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
+    checked_filename(OsStr::new(name))
+}
+
+fn checked_filename(name: &OsStr) -> Result<&OsStr, String> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.as_bytes().iter().any(|byte| matches!(byte, b'/' | 0))
+    {
         return Err("Enter a single file or folder name.".into());
     }
-    Ok(OsStr::new(name))
+    Ok(name)
 }
 
 fn error(err: impl std::fmt::Display) -> String {

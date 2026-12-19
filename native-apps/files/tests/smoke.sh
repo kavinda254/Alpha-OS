@@ -5,7 +5,8 @@ export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 
 run_case() (
     fixture=$(mktemp -d /tmp/alpha-files.XXXXXX)
-    trap 'chmod u+rwx "$fixture/home/Restricted" 2>/dev/null || true; rm -rf -- "$fixture"' EXIT
+    server=
+    trap 'if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi; chmod u+rwx "$fixture/home/Restricted" 2>/dev/null || true; rm -rf -- "$fixture"' EXIT
     export ALPHA_FILES_TEST_ROOT="$fixture"
     export HOME="$fixture/home" XDG_CONFIG_HOME="$fixture/config" XDG_DATA_HOME="$fixture/share"
     export XDG_RUNTIME_DIR="$fixture/run" XDG_CURRENT_DESKTOP=GNOME
@@ -37,6 +38,16 @@ TERMINAL
     chmod +x "$fixture/bin/xdg-terminal-exec"
     export PATH="$fixture/bin:$PATH"
     update-desktop-database "$XDG_DATA_HOME/applications"
+    if [[ $1 == file_workspace_smoke ]]; then
+        /usr/bin/python3 -B tests/webdav.py > "$fixture/server-uri" &
+        server=$!
+        for _ in {1..100}; do
+            [[ -s "$fixture/server-uri" ]] && break
+            sleep 0.05
+        done
+        export ALPHA_FILES_TEST_SERVER
+        read -r ALPHA_FILES_TEST_SERVER < "$fixture/server-uri"
+    fi
     xvfb-run -a dbus-run-session -- "${CARGO:-cargo}" test --locked "${1:?test}" -- --ignored
 )
 
@@ -45,4 +56,5 @@ if [[ $# -gt 0 ]]; then
 else
     run_case file_explorer_smoke
     run_case file_operations_smoke
+    run_case file_workspace_smoke
 fi

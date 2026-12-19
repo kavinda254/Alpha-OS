@@ -54,6 +54,7 @@ pub fn folder_label(file: &gio::File) -> String {
     match file.uri().as_str() {
         "recent:///" => "Recent".into(),
         "trash:///" => "Trash".into(),
+        "network:///" => "Network".into(),
         _ if file.path().is_some_and(|path| path == glib::home_dir()) => "Home".into(),
         _ => file
             .basename()
@@ -63,6 +64,13 @@ pub fn folder_label(file: &gio::File) -> String {
                 |name| name.to_string_lossy().into_owned(),
             ),
     }
+}
+
+pub fn network_scheme(scheme: &str) -> bool {
+    matches!(
+        scheme,
+        "smb" | "sftp" | "dav" | "davs" | "ftp" | "ftps" | "afp" | "nfs"
+    )
 }
 
 pub struct Place {
@@ -101,6 +109,11 @@ pub fn sidebar() -> Vec<Place> {
             "Trash",
             "user-trash-symbolic",
             Location::Folder(gio::File::for_uri("trash:///")),
+        ),
+        place(
+            "Network",
+            "network-workgroup-symbolic",
+            Location::Folder(gio::File::for_uri("network:///")),
         ),
     ]
 }

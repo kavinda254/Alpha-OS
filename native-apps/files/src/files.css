@@ -36,6 +36,16 @@
   padding: 8px;
 }
 
+.files-active-pane .files-toolbar {
+  background-color: alpha(@alpha_electric, 0.11);
+}
+
+.folder-blue { color: #3689e6; }
+.folder-green { color: #2eae74; }
+.folder-amber { color: #d38b18; }
+.folder-pink { color: #dd597a; }
+.folder-purple { color: #9582e3; }
+
 .files-transfer-panel {
   padding: 10px;
 }

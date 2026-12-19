@@ -107,7 +107,7 @@ fn file_explorer_smoke() {
     let root = window.upcast_ref();
     let browser = files.active().unwrap();
     let page = browser.root.upcast_ref();
-    let sidebar = files.sidebar.upgrade().unwrap();
+    let sidebar = files.sidebar.list.upgrade().unwrap();
     assert_eq!(
         files
             .places
@@ -125,6 +125,7 @@ fn file_explorer_smoke() {
             "Music",
             "Videos",
             "Trash",
+            "Network",
         ]
     );
     let visit_sidebar = |index| {
@@ -986,6 +987,284 @@ fn widgets(root: &gtk::Widget, name: &str) -> Vec<gtk::Widget> {
 }
 
 #[test]
+#[ignore = "requires the disposable GTK, GIO and WebDAV session in tests/smoke.sh"]
+fn file_workspace_smoke() {
+    let fixture = std::path::PathBuf::from(std::env::var_os("ALPHA_FILES_TEST_ROOT").unwrap());
+    let home = glib::home_dir();
+    assert_eq!(home, fixture.join("home"));
+    let left_path = home.join("Left");
+    let right_path = home.join("Right");
+    let marked = left_path.join("Project");
+    fs::create_dir_all(&marked).unwrap();
+    fs::create_dir(&right_path).unwrap();
+    fs::write(left_path.join("first.txt"), "first document").unwrap();
+    fs::write(left_path.join("second.txt"), "second document").unwrap();
+    let expected = sha256(&left_path.join("first.txt"));
+    let image =
+        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 16, 16).unwrap();
+    image.fill(0x3689e6ff);
+    image
+        .savev(left_path.join("image.png"), "png", &[])
+        .unwrap();
+
+    adw::init().unwrap();
+    glib::set_prgname(Some("alpha-files"));
+    initialize();
+    let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+    app.register(gio::Cancellable::NONE).unwrap();
+    let (window, files) = build(&app);
+    window.present();
+    let key = |shortcut: &str| {
+        let focus = std::process::Command::new("xdotool")
+            .args([
+                "search",
+                "--onlyvisible",
+                "--name",
+                "^ALPHA Files$",
+                "windowfocus",
+                "--sync",
+            ])
+            .status()
+            .unwrap();
+        assert!(focus.success(), "could not focus ALPHA Files");
+        let result = std::process::Command::new("xdotool")
+            .args(["key", "--clearmodifiers", shortcut])
+            .status()
+            .unwrap();
+        assert!(result.success(), "could not send {shortcut}");
+    };
+    let action = |name: &str| {
+        let action = window.lookup_action(name).unwrap();
+        until(name, || action.is_enabled());
+        action.activate(None);
+    };
+    let visit = |browser: &Rc<Browser>, path: &std::path::Path| {
+        browser.visit(Location::Folder(gio::File::for_path(path)));
+    };
+    let select = |browser: &Browser, path: &std::path::Path, exclusive| {
+        let mut index = None;
+        until("file listed", || {
+            index = items(browser)
+                .iter()
+                .position(|item| item.path().as_deref() == Some(path));
+            index.is_some()
+        });
+        assert!(browser
+            .selection
+            .select_item(index.unwrap() as u32, exclusive));
+    };
+    let name_dialog = |value: &str| {
+        let dialog: adw::MessageDialog = operation_dialog("files-name-dialog");
+        find::<gtk::Entry>(dialog.upcast_ref(), "files-operation-name").set_text(value);
+        respond(&dialog, "apply");
+    };
+
+    let left = files.active().unwrap();
+    visit(&left, &left_path);
+    until("visible image has a decoded thumbnail", || {
+        widgets(left.root.upcast_ref(), "files-entry-icon")
+            .into_iter()
+            .any(|widget| {
+                widget.is_mapped()
+                    && widget
+                        .downcast::<gtk::Image>()
+                        .unwrap()
+                        .paintable()
+                        .is_some_and(|paintable| paintable.is::<gdk::Texture>())
+            })
+    });
+    key("F3");
+    let (_, tab) = files.current_tab().unwrap();
+    until("F3 opens the second pane", || tab.right.borrow().is_some());
+    let right = tab.right.borrow().clone().unwrap();
+    key("F6");
+    until("F6 selects the right pane", || {
+        Rc::ptr_eq(&files.active().unwrap(), &right)
+    });
+    visit(&right, &right_path);
+    until("right pane is a copy destination", || {
+        right.destination().is_some()
+    });
+    assert!(
+        tab.right_active.get(),
+        "navigation moved focus to the other pane"
+    );
+    key("F6");
+    until("F6 selects the left pane", || {
+        Rc::ptr_eq(&files.active().unwrap(), &left)
+    });
+
+    select(&left, &left_path.join("first.txt"), true);
+    select(&left, &left_path.join("second.txt"), false);
+    key("shift+F2");
+    let dialog: adw::MessageDialog = operation_dialog("files-batch-rename");
+    find::<gtk::Entry>(dialog.upcast_ref(), "files-batch-prefix").set_text("Note-");
+    assert!(
+        find::<gtk::Label>(dialog.upcast_ref(), "files-batch-preview")
+            .text()
+            .contains("Note-002.txt")
+    );
+    respond(&dialog, "rename");
+    let renamed = left_path.join("Note-001.txt");
+    select(&left, &renamed, true);
+    assert_eq!(sha256(&renamed), expected);
+    until("copy to other pane enabled", || {
+        window
+            .lookup_action("file-copy-other")
+            .unwrap()
+            .is_enabled()
+    });
+    left.focus_view();
+    key("F5");
+    until("F5 copies the file to the other pane", || {
+        !files.file_ui.busy() && right_path.join("Note-001.txt").exists()
+    });
+    assert_eq!(sha256(&right_path.join("Note-001.txt")), expected);
+
+    select(&left, &renamed, true);
+    action("file-checksum");
+    let dialog: adw::MessageDialog = operation_dialog("files-checksums");
+    let text = find::<gtk::TextView>(dialog.upcast_ref(), "files-checksums-text").buffer();
+    assert!(text
+        .text(&text.start_iter(), &text.end_iter(), false)
+        .contains(&expected));
+    respond(&dialog, "close");
+    select(&left, &renamed, true);
+    action("file-compress");
+    name_dialog("notes.zip");
+    select(&left, &left_path.join("notes.zip"), true);
+    action("file-extract");
+    name_dialog("Extracted");
+    let extracted = left_path.join("Extracted/Note-001.txt");
+    until("archive contents published", || {
+        extracted.exists() && !files.file_ui.busy()
+    });
+    assert_eq!(sha256(&extracted), expected);
+
+    select(&left, &marked, true);
+    action("file-folder-label");
+    let dialog: adw::MessageDialog = operation_dialog("files-folder-decoration");
+    find::<gtk::Entry>(dialog.upcast_ref(), "files-folder-tag").set_text("Review copy");
+    find::<gtk::DropDown>(dialog.upcast_ref(), "files-folder-color").set_selected(2);
+    respond(&dialog, "save");
+    until("labeled green folder displayed", || {
+        widgets(left.root.upcast_ref(), "files-folder-label")
+            .into_iter()
+            .any(|widget| {
+                widget.is_visible()
+                    && widget.downcast::<gtk::Label>().unwrap().text() == "Review copy"
+            })
+            && widgets(left.root.upcast_ref(), "files-entry-icon")
+                .into_iter()
+                .any(|widget| widget.has_css_class("folder-green"))
+    });
+    visit(&left, &marked);
+    until("bookmark folder can be opened", || {
+        left.destination().is_some()
+    });
+    key("ctrl+d");
+    until("bookmark appears in sidebar", || {
+        !widgets(window.upcast_ref(), "files-bookmark").is_empty()
+    });
+
+    action("sidebar-settings");
+    let dialog: adw::MessageDialog = operation_dialog("files-sidebar-settings");
+    let row: gtk::ListBoxRow = find(dialog.upcast_ref(), "Home");
+    let children = row.child().unwrap();
+    children
+        .first_child()
+        .unwrap()
+        .downcast::<gtk::CheckButton>()
+        .unwrap()
+        .set_active(false);
+    widgets(&children, "files-move-sidebar")[1]
+        .clone()
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    respond(&dialog, "close");
+    assert!(!files.preferences.place_visibility("Home"));
+    assert_eq!(
+        files
+            .preferences
+            .order(files.places.iter().map(|place| place.label))[0],
+        "Recent"
+    );
+
+    action("connect-server");
+    let server = std::env::var("ALPHA_FILES_TEST_SERVER").unwrap();
+    name_dialog(&server);
+    let remote = gio::File::for_uri(&server).child("fixture.txt");
+    let connection_status: gtk::Label = find(left.root.upcast_ref(), "files-status");
+    until("WebDAV file enumerated through GVfs", || {
+        items(&left).iter().any(|file| file.equal(&remote))
+            || connection_status.text().starts_with("Could not")
+    });
+    assert!(
+        items(&left).iter().any(|file| file.equal(&remote)),
+        "{}",
+        connection_status.text()
+    );
+    assert_eq!(
+        remote
+            .load_contents(gio::Cancellable::NONE)
+            .unwrap()
+            .0
+            .as_ref(),
+        b"ALPHA Files WebDAV fixture\n"
+    );
+    let mount_root = remote
+        .find_enclosing_mount(gio::Cancellable::NONE)
+        .unwrap()
+        .root();
+    let mut mount_row = None;
+    until("connected server appears in the sidebar", || {
+        mount_row = widgets(window.upcast_ref(), "files-mount")
+            .into_iter()
+            .find(|widget| widget.tooltip_text().as_ref() == Some(&mount_root.parse_name()));
+        mount_row.is_some()
+    });
+    click(&mount_row.unwrap(), "files-unmount");
+    until("unmounted server clears the browser contents", || {
+        connection_status.text().contains("disconnected") && left.selection.n_items() == 0
+    });
+    visit(&left, &left_path);
+    files.new_tab(Location::Folder(gio::File::for_path(&marked)));
+    files.tabs.set_selected_page(&files.tabs.nth_page(0));
+    files.focus_pane(false, true);
+    until("left pane focused before switching", || {
+        !tab.right_active.get()
+    });
+    key("F6");
+    until("right pane active for session save", || {
+        tab.right_active.get()
+    });
+    window.close();
+    until("first window closed", || !window.is_visible());
+
+    let (restored_window, restored) = build(&app);
+    assert_eq!(restored.tabs.n_pages(), 2);
+    let (page, selected) = restored.current_tab().unwrap();
+    assert_eq!(page, restored.tabs.nth_page(0));
+    assert!(location(&selected.left, &left_path));
+    assert!(location(&selected.active(), &right_path));
+    let second = restored.tabs.nth_page(1);
+    assert!(!restored.pages.borrow()[&second].loaded.get());
+    assert!(!restored.preferences.place_visibility("Home"));
+    assert!(restored.favorites.contains(&gio::File::for_path(&marked)));
+    assert_eq!(
+        restored
+            .preferences
+            .decoration(&gio::File::for_path(marked)),
+        ("Review copy".into(), 2)
+    );
+    restored_window.present();
+    restored.tabs.set_selected_page(&second);
+    assert!(restored.pages.borrow()[&second].loaded.get());
+    restored_window.close();
+}
+
+#[test]
 fn streaming_pause_resume_reports_real_bytes() {
     use std::os::unix::fs::FileExt;
 
@@ -1266,4 +1545,119 @@ fn sha256_stream(path: &std::path::Path) -> String {
         checksum.update(&buffer[..count]);
     }
     checksum.string().unwrap().to_string()
+}
+
+#[test]
+fn archive_round_trip_preserves_unicode_names_and_bytes() {
+    let tree = Tree::new();
+    let source = tree.0.join("සිංහල folder");
+    let nested = source.join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("café.txt"), "සිංහල bytes 🐘").unwrap();
+    let expected = sha256(&nested.join("café.txt"));
+    let directory = gio::File::for_path(&tree.0);
+    let cancel = gio::Cancellable::new();
+    let input = Item::new(gio::File::for_path(source));
+    for (archive, extracted) in [("සිංහල.zip", "zip-output"), ("සිංහල.tar.gz", "tar-output")]
+    {
+        operations::archives::compress(std::slice::from_ref(&input), &directory, archive, &cancel)
+            .unwrap();
+        let compressed = Item::new(gio::File::for_path(tree.0.join(archive)));
+        operations::archives::extract(&compressed, &directory, extracted, &cancel).unwrap();
+        assert_eq!(
+            sha256(&tree.0.join(extracted).join("සිංහල folder/nested/café.txt")),
+            expected
+        );
+        assert!(
+            operations::archives::extract(&compressed, &directory, extracted, &cancel).is_err()
+        );
+        assert_eq!(
+            sha256(&tree.0.join(extracted).join("සිංහල folder/nested/café.txt")),
+            expected
+        );
+    }
+}
+
+#[test]
+fn archive_rejects_unsafe_members_before_publishing() {
+    let tree = Tree::new();
+    let destination = tree.0.join("destination");
+    fs::create_dir(&destination).unwrap();
+    let fixtures = std::process::Command::new("python3").arg("-c").arg(r#"
+import io, pathlib, sys, tarfile, zipfile
+base = pathlib.Path(sys.argv[1])
+for label, name in [("parent", "../escaped"), ("absolute", str(base / "escaped")), ("windows", r"C:\escaped")]:
+    with zipfile.ZipFile(base / (label + ".zip"), "w") as out:
+        out.writestr("ordinary.txt", b"staged first")
+        out.writestr(name, b"outside")
+for label, kind in [("symlink", tarfile.SYMTYPE), ("hardlink", tarfile.LNKTYPE), ("fifo", tarfile.FIFOTYPE)]:
+    with tarfile.open(base / (label + ".tar"), "w") as out:
+        prefix = tarfile.TarInfo("ordinary.txt")
+        prefix.size = 12
+        out.addfile(prefix, io.BytesIO(b"staged first"))
+        member = tarfile.TarInfo("rejected")
+        member.type = kind
+        member.linkname = "../escaped"
+        out.addfile(member)
+"#).arg(&tree.0).status().unwrap();
+    assert!(fixtures.success());
+    for fixture in [
+        "parent.zip",
+        "absolute.zip",
+        "windows.zip",
+        "symlink.tar",
+        "hardlink.tar",
+        "fifo.tar",
+    ] {
+        let item = Item::new(gio::File::for_path(tree.0.join(fixture)));
+        let error = operations::archives::extract(
+            &item,
+            &gio::File::for_path(&destination),
+            fixture,
+            &gio::Cancellable::new(),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("unsafe path") || error.contains("link") || error.contains("special"),
+            "{fixture}: {error}"
+        );
+        assert!(fs::read_dir(&destination).unwrap().next().is_none());
+        assert!(!tree.0.join("escaped").exists());
+    }
+}
+
+#[test]
+fn batch_rename_preflights_conflicts_and_preserves_extensions() {
+    let tree = Tree::new();
+    let first = tree.0.join("first.txt");
+    let second = tree.0.join("second.png");
+    fs::write(&first, "first data").unwrap();
+    fs::write(&second, "second data").unwrap();
+    let items = [
+        Item::new(gio::File::for_path(&first)),
+        Item::new(gio::File::for_path(&second)),
+    ];
+    let names = operations::numbered_names(&items, "ගොනුව-", items.len()).unwrap();
+    assert_eq!(names, ["ගොනුව-001.txt", "ගොනුව-002.png"]);
+    assert!(operations::numbered_names(&items, "../escape", items.len()).is_err());
+    let raw = Item::new(gio::File::for_path(
+        tree.0
+            .join(std::ffi::OsString::from_vec(b"raw.\xff".to_vec())),
+    ));
+    assert_eq!(
+        operations::numbered_names(&[raw], "item-", 1).unwrap()[0].as_encoded_bytes(),
+        b"item-001.\xff"
+    );
+    let conflict = tree.0.join(&names[1]);
+    fs::write(&conflict, "protected").unwrap();
+    let cancel = gio::Cancellable::new();
+    assert!(operations::batch_rename(&items, &names, &cancel).is_err());
+    assert_eq!(fs::read_to_string(&conflict).unwrap(), "protected");
+    assert!(first.exists() && second.exists());
+    let expected = sha256(&second);
+    fs::remove_file(&conflict).unwrap();
+    operations::batch_rename(&items, &names, &cancel).unwrap();
+    let renamed = Item::new(gio::File::for_path(conflict));
+    assert_eq!(operations::checksum(&renamed, &cancel).unwrap(), expected);
+    assert!(!first.exists() && !second.exists());
 }

@@ -8,6 +8,10 @@ use gtk::{gdk, gio, glib};
 use crate::locations::{folder_label, History, Location};
 use crate::model::{Entry, Favorites, ATTRIBUTES};
 use crate::{file_actions, operations::Item};
+use crate::{
+    preferences::{Preferences, COLORS},
+    thumbnails::Thumbnails,
+};
 
 pub type DropFiles = Rc<dyn Fn(Vec<gio::File>, gio::File) -> bool>;
 
@@ -33,6 +37,7 @@ pub struct Browser {
     spinner: gtk::Spinner,
     status: gtk::Label,
     available: Cell<bool>,
+    detached: Cell<bool>,
     error: RefCell<Option<String>>,
     context_menu: gtk::PopoverMenu,
     restore_selection: RefCell<HashSet<glib::GString>>,
@@ -42,6 +47,8 @@ impl Browser {
     pub fn new(
         initial: Location,
         favorites: Rc<Favorites>,
+        preferences: Rc<Preferences>,
+        thumbnails: Rc<Thumbnails>,
         icons: &gtk::Adjustment,
         drop_files: DropFiles,
         location_changed: impl Fn(&Location) + 'static,
@@ -124,13 +131,21 @@ impl Browser {
                 &selection,
                 &context_menu,
                 &drop_files,
+                (&preferences, &thumbnails),
             )),
         );
         list.set_widget_name("files-list");
         list.add_css_class("files-list");
         let grid = gtk::GridView::new(
             Some(selection.clone()),
-            Some(factory(icons, true, &selection, &context_menu, &drop_files)),
+            Some(factory(
+                icons,
+                true,
+                &selection,
+                &context_menu,
+                &drop_files,
+                (&preferences, &thumbnails),
+            )),
         );
         grid.set_widget_name("files-grid");
         grid.add_css_class("files-grid");
@@ -174,6 +189,7 @@ impl Browser {
             spinner,
             status,
             available: Cell::new(false),
+            detached: Cell::new(false),
             error: RefCell::new(None),
             context_menu,
             restore_selection: RefCell::new(HashSet::new()),
@@ -229,7 +245,7 @@ impl Browser {
         };
         click(&browser.back, |browser| browser.step(-1));
         click(&browser.forward, |browser| browser.step(1));
-        click(&refresh, Self::refresh);
+        click(&refresh, Self::retry);
         click(&edit, |browser| browser.edit_address());
         click(&browser.star, |browser| browser.toggle_favorite());
         let weak = Rc::downgrade(&browser);
@@ -280,19 +296,31 @@ impl Browser {
             self.history.borrow_mut().visit(location);
             self.search.set_text("");
         }
-        self.refresh();
+        self.retry();
     }
 
     pub fn step(self: &Rc<Self>, offset: isize) {
         if self.history.borrow_mut().step(offset) {
             self.search.set_text("");
-            self.refresh();
+            self.retry();
         }
     }
 
     pub fn set_view(&self, list: bool) {
         self.views
             .set_visible_child_name(if list { "list" } else { "grid" });
+    }
+
+    pub fn focus_view(&self) {
+        let focused = self
+            .views
+            .visible_child()
+            .and_downcast::<gtk::ScrolledWindow>()
+            .and_then(|view| view.child())
+            .is_some_and(|view| view.grab_focus());
+        if !focused {
+            self.search.grab_focus();
+        }
     }
 
     pub fn set_hidden(&self, hidden: bool) {
@@ -316,6 +344,15 @@ impl Browser {
     }
 
     pub fn refresh(self: &Rc<Self>) {
+        self.load(false);
+    }
+
+    pub fn retry(self: &Rc<Self>) {
+        self.detached.set(false);
+        self.load(true);
+    }
+
+    fn load(self: &Rc<Self>, allow_mount: bool) {
         self.cancel();
         self.restore_selection.borrow_mut().clear();
         self.available.set(false);
@@ -339,43 +376,84 @@ impl Browser {
                 self.filtered.set_model(Some(&self.entries));
                 let cancel = gio::Cancellable::new();
                 self.job.replace(Some(cancel.clone()));
-                let weak = Rc::downgrade(self);
-                let recent = folder.uri_scheme().as_deref() == Some("recent");
-                let callback_cancel = cancel.clone();
-                folder.enumerate_children_async(
-                    ATTRIBUTES,
-                    gio::FileQueryInfoFlags::NONE,
-                    glib::Priority::DEFAULT,
-                    Some(&cancel),
-                    move |result| {
-                        let Some(browser) =
-                            weak.upgrade().filter(|_| !callback_cancel.is_cancelled())
-                        else {
-                            if let Ok(enumerator) = result {
-                                close(&enumerator);
-                            }
-                            return;
-                        };
-                        match result {
-                            Ok(enumerator) => {
-                                browser.available.set(true);
-                                browser.update_star();
-                                (browser.location_changed)(&browser.location());
-                                browser.load_batch(enumerator, callback_cancel, recent);
-                            }
-                            Err(error) => {
-                                browser.finish(Some(format!("Could not open folder. {error}")))
-                            }
-                        }
-                    },
-                );
+                self.enumerate(folder, cancel, allow_mount);
             }
         }
         self.update_star();
         self.update_status();
     }
 
+    fn enumerate(self: &Rc<Self>, folder: gio::File, cancel: gio::Cancellable, allow_mount: bool) {
+        let weak = Rc::downgrade(self);
+        let location = folder.clone();
+        let pending = cancel.clone();
+        folder.enumerate_children_async(
+            ATTRIBUTES,
+            gio::FileQueryInfoFlags::NONE,
+            glib::Priority::DEFAULT,
+            Some(&cancel),
+            move |result| {
+                let Some(browser) = weak.upgrade().filter(|_| !pending.is_cancelled()) else {
+                    if let Ok(enumerator) = result {
+                        close(&enumerator);
+                    }
+                    return;
+                };
+                match result {
+                    Ok(enumerator) => {
+                        browser.available.set(true);
+                        browser.update_star();
+                        (browser.location_changed)(&browser.location());
+                        let use_target = matches!(
+                            location.uri_scheme().as_deref(),
+                            Some("recent" | "network" | "dns-sd")
+                        );
+                        browser.load_batch(enumerator, pending, use_target);
+                    }
+                    Err(error)
+                        if allow_mount
+                            && error.matches(gio::IOErrorEnum::NotMounted)
+                            && location
+                                .uri_scheme()
+                                .as_deref()
+                                .is_some_and(crate::locations::network_scheme) =>
+                    {
+                        browser.mount(location, pending);
+                    }
+                    Err(error) => browser.finish(Some(format!("Could not open folder. {error}"))),
+                }
+            },
+        );
+    }
+
+    fn mount(self: &Rc<Self>, folder: gio::File, cancel: gio::Cancellable) {
+        let window = self.root.root().and_downcast::<gtk::Window>();
+        let operation = gtk::MountOperation::new(window.as_ref());
+        let weak = Rc::downgrade(self);
+        let location = folder.clone();
+        let pending = cancel.clone();
+        folder.mount_enclosing_volume(
+            gio::MountMountFlags::NONE,
+            Some(&operation),
+            Some(&cancel),
+            move |result| {
+                let Some(browser) = weak.upgrade().filter(|_| !pending.is_cancelled()) else {
+                    return;
+                };
+                match result {
+                    Err(error) if !error.matches(gio::IOErrorEnum::AlreadyMounted) => {
+                        browser.finish(Some(format!("Could not connect to server. {error}")));
+                    }
+                    _ => browser.enumerate(location, pending, false),
+                }
+            },
+        );
+    }
+
     pub fn reload(self: &Rc<Self>) {
+        if self.detached.get() {
+            return;
+        }
         let selected = self
             .selected()
             .into_iter()
@@ -386,6 +464,24 @@ impl Browser {
         if self.job.borrow().is_none() {
             self.reselect();
         }
+    }
+
+    pub fn mount_removed(&self, root: &gio::File) {
+        let location = self.location();
+        let Location::Folder(folder) = &location else {
+            return;
+        };
+        if !folder.equal(root) && !folder.has_prefix(root) {
+            return;
+        }
+        self.cancel();
+        self.detached.set(true);
+        self.available.set(false);
+        self.entries.remove_all();
+        self.restore_selection.borrow_mut().clear();
+        self.finish(Some("This storage location was disconnected.".into()));
+        self.update_star();
+        (self.location_changed)(&location);
     }
 
     fn reselect(&self) {
@@ -590,7 +686,7 @@ impl Browser {
         self.star.set_sensitive(target.is_some());
     }
 
-    fn toggle_favorite(&self) {
+    pub fn toggle_favorite(&self) {
         if let Some(target) = self.favorite_target() {
             match self.favorites.toggle(&target) {
                 Ok(()) => {
@@ -621,9 +717,10 @@ impl Browser {
                 Some(&context),
                 gio::Cancellable::NONE,
                 move |result| match result {
-                    Ok(()) => {
+                    Ok(()) if crate::preferences::persistable(&gio::File::for_uri(&recent_uri)) => {
                         gtk::RecentManager::default().add_item(&recent_uri);
                     }
+                    Ok(()) => {}
                     Err(error) => {
                         if let Some(browser) = weak
                             .upgrade()
@@ -683,12 +780,15 @@ fn factory(
     selection: &gtk::MultiSelection,
     context: &gtk::PopoverMenu,
     drop_files: &DropFiles,
+    visuals: (&Rc<Preferences>, &Rc<Thumbnails>),
 ) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     let icons = icons.clone();
     let selection = selection.downgrade();
     let context = context.downgrade();
     let drop_files = Rc::clone(drop_files);
+    let (preferences, thumbs) = (Rc::clone(visuals.0), Rc::clone(visuals.1));
+    let on_map = Rc::clone(&thumbs);
     factory.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("list item");
         let orientation = if grid {
@@ -699,6 +799,7 @@ fn factory(
         let tile = gtk::Box::new(orientation, 8);
         tile.add_css_class(if grid { "files-tile" } else { "files-row" });
         let image = gtk::Image::new();
+        image.set_widget_name("files-entry-icon");
         icons
             .bind_property("value", &image, "pixel-size")
             .transform_to(move |_, value: f64| {
@@ -714,10 +815,26 @@ fn factory(
             .build();
         tile.append(&image);
         tile.append(&title);
+        let decoration = gtk::Label::builder()
+            .max_width_chars(20)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        decoration.set_widget_name("files-folder-label");
+        decoration.add_css_class("dim-label");
+        tile.append(&decoration);
         if !grid {
             let size = gtk::Label::new(None);
             size.add_css_class("dim-label");
             tile.append(&size);
+        }
+        if grid {
+            let item = item.downgrade();
+            let cache = Rc::clone(&on_map);
+            image.connect_map(move |image| {
+                if let Some(item) = item.upgrade() {
+                    request_thumbnail(&cache, &item, image);
+                }
+            });
         }
         let gesture = gtk::GestureClick::new();
         gesture.set_button(3);
@@ -810,16 +927,45 @@ fn factory(
             .and_downcast::<gtk::Label>()
             .expect("file name");
         image.set_from_gicon(&entry.icon);
+        for (_, class) in &COLORS[1..] {
+            image.remove_css_class(class);
+        }
         title.set_label(&entry.label);
         tile.set_tooltip_text(Some(&entry.label));
-        if let Some(size) = title.next_sibling().and_downcast::<gtk::Label>() {
+        let decoration = title
+            .next_sibling()
+            .and_downcast::<gtk::Label>()
+            .expect("folder label");
+        let (label, color) = if entry.directory {
+            preferences.decoration(&entry.file)
+        } else {
+            (String::new(), 0)
+        };
+        decoration.set_visible(!label.is_empty());
+        decoration.set_label(&label);
+        if color > 0 {
+            image.set_icon_name(Some("folder-symbolic"));
+            image.add_css_class(COLORS[color].1);
+        }
+        if let Some(size) = decoration.next_sibling().and_downcast::<gtk::Label>() {
             let value = entry
                 .size
                 .map_or_else(String::new, |size| glib::format_size(size).to_string());
             size.set_label(&value);
         }
+        if grid {
+            request_thumbnail(&thumbs, item, &image);
+        }
     });
     factory
+}
+
+fn request_thumbnail(cache: &Rc<Thumbnails>, item: &gtk::ListItem, image: &gtk::Image) {
+    let Some(object) = item.item() else { return };
+    let key = entry(&object).thumbnail.clone();
+    if let Some(key) = key {
+        cache.request(key, item, &object, image);
+    }
 }
 
 fn selected(selection: &gtk::MultiSelection) -> Vec<Item> {
@@ -835,6 +981,7 @@ fn selected(selection: &gtk::MultiSelection) -> Vec<Item> {
             Some(Item {
                 file: entry.file.clone(),
                 identity: entry.identity.clone(),
+                directory: entry.directory,
             })
         })
         .collect()

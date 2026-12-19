@@ -5,9 +5,9 @@ and the shared ALPHA design system.
 
 ## Run and test
 
-Use Rust 1.85 or later, GTK 4.12 or later, and Libadwaita 1.4 or later. On
-Ubuntu 24.04, install `libgtk-4-dev` and `libadwaita-1-dev`. Run these
-commands from this directory.
+Use Rust 1.85 or later, GTK 4.12 or later, Libadwaita 1.4 or later, and
+libarchive (`libarchive.so.13`). On Ubuntu 24.04, install `libgtk-4-dev`,
+`libadwaita-1-dev`, and `libarchive13t64`. Run these commands from this directory.
 
 ```sh
 cargo build --locked
@@ -16,9 +16,10 @@ cargo test --locked
 bash tests/smoke.sh
 ```
 
-Recent and Trash use GIO's GVfs backends. The GTK smoke test also needs
-Xvfb, D-Bus, `desktop-file-utils`, and `xdotool`. It uses a temporary home
-and disposable file and terminal associations.
+Recent, Trash, Network, and server connections use GIO's GVfs backends.
+The GTK smoke tests also need `gvfs-backends`, Xvfb, D-Bus, Python 3,
+`desktop-file-utils`, and `xdotool`. They use temporary homes, disposable
+file and terminal associations, and a loopback WebDAV server.
 
 ## Browse
 
@@ -30,6 +31,19 @@ and disposable file and terminal associations.
   Use the breadcrumbs to open a parent, or the edit button to enter an
   absolute path, a path relative to the current folder, or a GIO URI.
   Double-click a folder to browse it or a file to open it in its associated app.
+- Press **F3** for a second pane in the current tab, **F6** to switch focus,
+  and **F5** to copy selected local files to the other pane. ALPHA Files
+  restores up to 64 tabs, including their order, pane locations, and the
+  selected tab. Background tabs load their folders when selected.
+- Use **Ctrl+D** to bookmark the current folder and **Ctrl+Shift+B** to
+  customize the sidebar. Built-in places can be reordered or hidden.
+  Bookmarks and devices can be shown or hidden as groups.
+- Use **Network** to browse available services, or **Ctrl+K** to connect to
+  a server by URI, such as `smb://server/share` or `sftp://server`. The
+  desktop prompts for credentials when necessary. USB drives, Windows NTFS
+  volumes, and connected servers appear when exposed by the desktop storage
+  services. Mount, unmount, and eject actions follow those services' permissions
+  and capabilities. Local file operations are available on native mounts.
 - Search filters names in the current location. The view menu switches between
   grid and list, sets icon size, shows hidden files, and follows the desktop
   theme or forces light or dark. View options apply to the current session.
@@ -38,7 +52,8 @@ and disposable file and terminal associations.
   and **Alt+Left** or **Alt+Right** for history.
 
 GIO reads directory entries in cancellable batches. Grid and list views use
-virtualized GTK widgets to limit work in large folders.
+virtualized GTK widgets to limit work in large folders. The grid loads image
+thumbnails for mapped tiles on up to two workers and caches up to 64 results.
 
 ## Work with files
 
@@ -58,6 +73,16 @@ pastes, **F2** renames, and **Alt+Enter** opens Properties.
 - Properties shows file details and supports editing local Unix permission
   bits. Copy Path copies a local path or URI. Open With offers registered
   applications, and Open in Terminal uses an installed desktop terminal.
+- **Shift+F2** batch-renames a selection with a prefix and sequence number,
+  preserving file extensions. The preview shows the first five results.
+  Use **Folder Color and Label** to add a color and label to a location.
+- **Ctrl+Alt+C** calculates SHA-256 for selected local files. Copy Checksums
+  puts the digests and filenames on the clipboard.
+- **Compress** creates `.zip` or `.tar.gz` archives from local files and
+  folders. **Extract Archive** opens ZIP and TAR archives, including TAR
+  compressed with gzip, bzip2, xz, or zstd when available. Files extracts
+  into a private staging folder and publishes the result only after success.
+  It rejects paths outside the output folder, links, and special files.
 
 ## Manage transfers
 

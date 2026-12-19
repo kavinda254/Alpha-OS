@@ -622,7 +622,11 @@ impl Destination {
         })
     }
 
-    fn anchored(&self) -> PathBuf {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn anchored(&self) -> PathBuf {
         // Keep stage cleanup and publication on the original directory if its mount path changes.
         PathBuf::from(format!("/proc/self/fd/{}", self.fd.as_raw_fd()))
     }
@@ -642,7 +646,7 @@ impl Destination {
         }
     }
 
-    fn check(&self) -> Result<(), String> {
+    pub(super) fn check(&self) -> Result<(), String> {
         match fs::metadata(&self.path) {
             Ok(info) if (info.dev(), info.ino()) == self.identity => Ok(()),
             Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Err(io_error(err)),

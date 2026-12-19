@@ -6,7 +6,7 @@ use gtk::{gio, glib};
 use crate::locations::folder_label;
 
 pub const ATTRIBUTES: &str =
-    "standard::name,standard::display-name,standard::type,standard::icon,standard::is-hidden,standard::is-symlink,standard::size,standard::target-uri,id::file";
+    "standard::name,standard::display-name,standard::type,standard::icon,standard::is-hidden,standard::is-symlink,standard::size,standard::target-uri,id::file,time::modified,time::modified-usec";
 
 pub struct Entry {
     pub file: gio::File,
@@ -18,35 +18,73 @@ pub struct Entry {
     pub icon: gio::Icon,
     pub size: Option<u64>,
     pub identity: Option<String>,
+    pub thumbnail: Option<crate::thumbnails::Key>,
 }
 
 impl Entry {
-    pub fn from_info(enumerator: &gio::FileEnumerator, info: &gio::FileInfo, recent: bool) -> Self {
-        let file = if recent {
+    pub fn from_info(
+        enumerator: &gio::FileEnumerator,
+        info: &gio::FileInfo,
+        use_target: bool,
+    ) -> Self {
+        let kind = if info.has_attribute("standard::type") {
+            info.file_type()
+        } else {
+            gio::FileType::Unknown
+        };
+        let shortcut = matches!(kind, gio::FileType::Shortcut | gio::FileType::Mountable);
+        let file = if use_target || shortcut {
             info.attribute_string("standard::target-uri")
                 .map(|uri| gio::File::for_uri(&uri))
                 .unwrap_or_else(|| enumerator.child(info))
         } else {
             enumerator.child(info)
         };
-        let label = info.display_name().to_string();
-        let directory = info.file_type() == gio::FileType::Directory;
+        let label = info
+            .attribute_string("standard::display-name")
+            .map_or_else(|| folder_label(&file), |name| name.to_string());
+        let directory = kind == gio::FileType::Directory || shortcut;
+        let symlink = kind == gio::FileType::SymbolicLink
+            || (info.has_attribute("standard::is-symlink") && info.is_symlink());
+        let hidden = if info.has_attribute("standard::is-hidden") {
+            info.is_hidden()
+        } else {
+            file.basename()
+                .is_some_and(|name| name.as_os_str().as_encoded_bytes().starts_with(b"."))
+        };
+        let size = (kind == gio::FileType::Regular && info.has_attribute("standard::size"))
+            .then(|| info.size().try_into().ok())
+            .flatten();
+        let thumbnail = (!symlink)
+            .then(|| {
+                crate::thumbnails::Key::from_file(
+                    &file,
+                    size,
+                    (
+                        info.attribute_uint64("time::modified"),
+                        info.attribute_uint32("time::modified-usec"),
+                    ),
+                )
+            })
+            .flatten();
         Self {
             file,
             search: glib::casefold(&label),
             sort: glib::FilenameCollationKey::from(&label),
             label,
             directory,
-            hidden: info.is_hidden(),
-            icon: info.icon().unwrap_or_else(|| icon(directory)),
-            size: (info.file_type() == gio::FileType::Regular
-                && info.has_attribute("standard::size"))
-            .then(|| info.size().try_into().ok())
-            .flatten(),
-            identity: (!recent && !info.is_symlink())
+            hidden,
+            icon: info
+                .has_attribute("standard::icon")
+                .then(|| info.icon())
+                .flatten()
+                .unwrap_or_else(|| icon(directory)),
+            size,
+            identity: (!use_target && !shortcut && !symlink)
                 .then(|| info.attribute_string("id::file"))
                 .flatten()
                 .map(|id| id.to_string()),
+            thumbnail,
         }
     }
 
@@ -62,6 +100,7 @@ impl Entry {
             icon: icon(true),
             size: None,
             identity: None,
+            thumbnail: None,
         }
     }
 }
@@ -113,7 +152,7 @@ impl Favorites {
         self.files().any(|(_, favorite)| favorite.equal(file))
     }
 
-    fn files(&self) -> impl Iterator<Item = (u32, gio::File)> + '_ {
+    pub fn files(&self) -> impl Iterator<Item = (u32, gio::File)> + '_ {
         self.entries
             .iter::<glib::BoxedAnyObject>()
             .enumerate()
@@ -137,6 +176,11 @@ impl Favorites {
             }
         }
         if removed.is_none() {
+            if !crate::preferences::persistable(file) {
+                return Err(
+                    "This location contains details that cannot be saved as a bookmark.".into(),
+                );
+            }
             data.push_str(&file.uri());
             data.push('\n');
         }
