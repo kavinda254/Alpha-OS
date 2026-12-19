@@ -15,6 +15,7 @@ name = "alpha-files"
 version = "0.1.0"
 dependencies = [
  "alpha-design",
+ "futures-channel",
  "gtk4",
  "libadwaita",
  "libc",

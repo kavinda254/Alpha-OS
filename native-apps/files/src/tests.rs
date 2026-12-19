@@ -1,5 +1,6 @@
 use std::fs;
 use std::os::unix::{ffi::OsStringExt, fs::PermissionsExt};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -650,10 +651,18 @@ fn file_operations_smoke() {
     adw::init().unwrap();
     glib::set_prgname(Some("alpha-files"));
     initialize();
-    let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+    let app = adw::Application::new(Some(APP_ID), gio::ApplicationFlags::empty());
     app.register(gio::Cancellable::NONE).unwrap();
     let (window, files) = build(&app);
     window.present();
+    let island: gtk::CheckButton = find(window.upcast_ref(), "files-transfers-island");
+    let desktop = gio::Settings::new("org.alpha.desktop");
+    assert!(!desktop.boolean("files-transfers-in-island"));
+    island.set_active(true);
+    assert!(desktop.boolean("files-transfers-in-island"));
+    let connection = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).unwrap();
+    let island_actions =
+        gio::DBusActionGroup::get(&connection, Some(APP_ID), "/org/alpha/Files/Native");
     let browser = files.active().unwrap();
     let action = |name: &str| {
         let action = window.lookup_action(&format!("file-{name}")).unwrap();
@@ -701,17 +710,96 @@ fn file_operations_smoke() {
     assert_eq!(sha256(&destination.join("café 🐘.txt")), other_hash);
     assert!(first.exists() && second.exists());
     fs::write(destination.join("සිංහල.txt"), "destination contents").unwrap();
+    visit(&source);
+    select("සිංහල.txt", true);
+    action("copy");
+    visit(&destination);
     action("paste");
-    close_report();
+    let manager = &files.file_ui.transfers;
+    manager.show();
+    let popover = manager.button().popover().unwrap();
+    let conflict_buttons = |name: &str| {
+        widgets(popover.upcast_ref(), name)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+            .filter(gtk::prelude::WidgetExt::is_mapped)
+            .collect::<Vec<_>>()
+    };
+    until("a conflict decision", || {
+        !conflict_buttons("files-transfer-skip").is_empty()
+    });
+    conflict_buttons("files-transfer-skip")[0].emit_clicked();
+    until("skipped transfer completed", || !manager.busy());
     assert_eq!(
         fs::read_to_string(destination.join("සිංහල.txt")).unwrap(),
         "destination contents"
     );
+    visit(&source);
+    select("සිංහල.txt", true);
+    select("café 🐘.txt", false);
+    action("copy");
+    visit(&destination);
     action("paste-keep-both");
     until("keep both", || {
         destination.join("café 🐘 (2).txt").is_file()
     });
     assert_eq!(sha256(&destination.join("සිංහල (2).txt")), hash);
+    until("keep-both transfer completed", || !manager.busy());
+    for conflict in [
+        Conflict::Ask,
+        Conflict::Ask,
+        Conflict::KeepBoth,
+        Conflict::KeepBoth,
+    ] {
+        manager.enqueue(
+            crate::transfers::Request {
+                items: vec![Item::new(gio::File::for_path(&first))],
+                destination: gio::File::for_path(&destination),
+                kind: Transfer::Copy,
+                conflict,
+            },
+            |_| {},
+        );
+    }
+    until("two conflicts with a third job queued", || {
+        manager.counts() == (2, 2) && conflict_buttons("files-transfer-skip").len() == 2
+    });
+    let cancel = widgets(popover.upcast_ref(), "files-transfer-cancel")
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+        .filter(gtk::prelude::WidgetExt::is_visible)
+        .last()
+        .unwrap();
+    cancel.emit_clicked();
+    assert_eq!(manager.counts(), (2, 1));
+    until("ALPHA Island action receives live totals", || {
+        island_actions
+            .action_state("transfer-status")
+            .and_then(|state| state.get::<(u32, u32)>())
+            == Some((2, 1))
+    });
+    popover.popdown();
+    until("transfer popover closed", || !popover.is_mapped());
+    island_actions.activate_action("show-transfers", None);
+    until("ALPHA Island action opens the transfer panel", || {
+        popover.is_mapped()
+    });
+    assert!(window.lookup_action("file-paste").unwrap().is_enabled());
+    conflict_buttons("files-transfer-keep")[0].emit_clicked();
+    conflict_buttons("files-transfer-skip")[1].emit_clicked();
+    until("queue drained after resolving conflicts", || {
+        !manager.busy()
+    });
+    until("ALPHA Island action receives the cleared queue", || {
+        island_actions
+            .action_state("transfer-status")
+            .and_then(|state| state.get::<(u32, u32)>())
+            == Some((0, 0))
+    });
+    assert_eq!(sha256(&destination.join("සිංහල (3).txt")), hash);
+    assert_eq!(sha256(&destination.join("සිංහල (4).txt")), hash);
+    assert!(!destination.join("සිංහල (5).txt").exists());
+    popover.popdown();
 
     action("new-folder");
     name_dialog("නව ෆෝල්ඩරය");
@@ -882,4 +970,230 @@ fn file_operations_smoke() {
     assert_eq!(sha256(&first), hash);
     assert_eq!(sha256(&second), other_hash);
     window.destroy();
+}
+
+fn widgets(root: &gtk::Widget, name: &str) -> Vec<gtk::Widget> {
+    let mut found = Vec::new();
+    if root.widget_name() == name {
+        found.push(root.clone());
+    }
+    let mut child = root.first_child();
+    while let Some(widget) = child {
+        found.extend(widgets(&widget, name));
+        child = widget.next_sibling();
+    }
+    found
+}
+
+#[test]
+fn streaming_pause_resume_reports_real_bytes() {
+    use operations::streaming::{self, Control};
+
+    let tree = Tree::new();
+    let source = tree.0.join("සිංහල.bin");
+    let destination = tree.0.join("destination");
+    fs::create_dir(&destination).unwrap();
+    let bytes = 96 * 1024 * 1024;
+    fs::File::create(&source).unwrap().set_len(bytes).unwrap();
+    let control = Control::new();
+    let worker_control = Arc::clone(&control);
+    let origin = Item::new(gio::File::for_path(&source));
+    let target = gio::File::for_path(&destination);
+    let worker = std::thread::spawn(move || {
+        streaming::run(
+            &[origin],
+            &target,
+            Transfer::Copy,
+            Conflict::Skip,
+            &worker_control,
+        )
+    });
+    wait_for_stream(&control, &worker);
+    control.toggle_pause();
+    std::thread::sleep(Duration::from_millis(40));
+    let paused = control.progress();
+    std::thread::sleep(Duration::from_millis(40));
+    assert!(paused.paused);
+    assert!(paused.written > 0 && paused.written < bytes);
+    assert_eq!(control.progress().written, paused.written);
+    assert_eq!(paused.total.unwrap().bytes, bytes);
+    assert!(!destination.join("සිංහල.bin").exists());
+    control.toggle_pause();
+    let report = worker.join().unwrap();
+    assert_eq!(report.done, 1, "{:?}", report.details);
+    let result = control.progress();
+    assert_eq!(
+        (
+            result.written,
+            result.completed.bytes,
+            result.completed.files
+        ),
+        (bytes, bytes, 1)
+    );
+    assert_eq!(
+        sha256_stream(&source),
+        sha256_stream(&destination.join("සිංහල.bin"))
+    );
+}
+
+#[test]
+fn streaming_detects_replaced_destination_and_cleans_the_original_stage() {
+    use operations::streaming::{self, Control};
+
+    let tree = Tree::new();
+    let source = tree.0.join("original");
+    let destination = tree.0.join("destination");
+    let detached = tree.0.join("detached");
+    fs::create_dir(&destination).unwrap();
+    fs::File::create(&source)
+        .unwrap()
+        .set_len(96 * 1024 * 1024)
+        .unwrap();
+    let control = Control::new();
+    let worker_control = Arc::clone(&control);
+    let origin = Item::new(gio::File::for_path(&source));
+    let target = gio::File::for_path(&destination);
+    let worker = std::thread::spawn(move || {
+        streaming::run(
+            &[origin],
+            &target,
+            Transfer::Copy,
+            Conflict::Skip,
+            &worker_control,
+        )
+    });
+    wait_for_stream(&control, &worker);
+    control.toggle_pause();
+    fs::rename(&destination, &detached).unwrap();
+    fs::create_dir(&destination).unwrap();
+    fs::write(destination.join("original"), "different destination").unwrap();
+    control.toggle_pause();
+    let report = worker.join().unwrap();
+    assert_eq!((report.done, report.failed), (0, 1));
+    assert!(report.details[0].contains("disconnected"));
+    assert!(fs::read_dir(detached).unwrap().next().is_none());
+    assert_eq!(
+        fs::read_to_string(destination.join("original")).unwrap(),
+        "different destination"
+    );
+    assert_eq!(fs::metadata(source).unwrap().len(), 96 * 1024 * 1024);
+}
+
+#[test]
+fn queued_transfer_requires_the_original_destination() {
+    use operations::streaming::{self, Control};
+
+    let tree = Tree::new();
+    let source = tree.0.join("source");
+    let destination = tree.0.join("destination");
+    fs::write(&source, "original data").unwrap();
+    fs::create_dir(&destination).unwrap();
+    let folder = gio::File::for_path(&destination);
+    let info = folder
+        .query_info(
+            "id::file",
+            gio::FileQueryInfoFlags::NONE,
+            gio::Cancellable::NONE,
+        )
+        .unwrap();
+    let identity = info.attribute_string("id::file").unwrap();
+    fs::rename(&destination, tree.0.join("original destination")).unwrap();
+    fs::create_dir(&destination).unwrap();
+    let result = streaming::run_at(
+        &[Item::new(gio::File::for_path(&source))],
+        &folder,
+        Transfer::Copy,
+        Conflict::Skip,
+        &Control::new(),
+        Some(&identity),
+    );
+    assert_eq!((result.done, result.failed), (0, 1));
+    assert!(result.details[0].contains("changed while this transfer was queued"));
+    assert!(fs::read_dir(destination).unwrap().next().is_none());
+    assert_eq!(fs::read_to_string(source).unwrap(), "original data");
+}
+
+#[test]
+fn streaming_rejects_insufficient_space_and_read_only_destination() {
+    use operations::streaming::{self, Control};
+
+    let tree = Tree::new();
+    let source = tree.0.join("original");
+    let destination = tree.0.join("destination");
+    fs::create_dir(&destination).unwrap();
+    fs::write(&source, "original bytes").unwrap();
+    let folder = gio::File::for_path(&destination);
+    let free = folder
+        .query_filesystem_info("filesystem::free", gio::Cancellable::NONE)
+        .unwrap();
+    assert!(free.has_attribute("filesystem::free"));
+    let requested = free
+        .attribute_uint64("filesystem::free")
+        .saturating_add(16 * 1024 * 1024 * 1024);
+    let preflight = streaming::Destination::open(&folder)
+        .unwrap()
+        .check_space(requested);
+    assert!(preflight.unwrap_err().contains("Not enough free space"));
+    let oversized = fs::File::options().write(true).open(&source).unwrap();
+    oversized.set_len(requested).unwrap();
+    let item = Item::new(gio::File::for_path(&source));
+    let result = streaming::run(
+        std::slice::from_ref(&item),
+        &folder,
+        Transfer::Copy,
+        Conflict::Skip,
+        &Control::new(),
+    );
+    assert!(
+        result.details[0].contains("Not enough free space"),
+        "{:?}",
+        result.details
+    );
+    assert!(fs::read_dir(&destination).unwrap().next().is_none());
+
+    oversized.set_len(14).unwrap();
+    fs::set_permissions(&destination, fs::Permissions::from_mode(0o500)).unwrap();
+    let result = streaming::run(
+        &[item],
+        &folder,
+        Transfer::Copy,
+        Conflict::Skip,
+        &Control::new(),
+    );
+    fs::set_permissions(&destination, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        result.details[0].contains("Permission denied"),
+        "{:?}",
+        result.details
+    );
+    assert!(fs::read_dir(destination).unwrap().next().is_none());
+}
+
+fn wait_for_stream(
+    control: &operations::streaming::Control,
+    worker: &std::thread::JoinHandle<operations::Report>,
+) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while control.progress().written == 0 {
+        assert!(
+            Instant::now() < deadline && !worker.is_finished(),
+            "transfer never wrote data"
+        );
+        std::thread::yield_now();
+    }
+}
+
+fn sha256_stream(path: &std::path::Path) -> String {
+    use std::io::Read;
+    let mut file = fs::File::open(path).unwrap();
+    let mut buffer = vec![0; 1024 * 1024];
+    let mut checksum = glib::Checksum::new(glib::ChecksumType::Sha256).unwrap();
+    loop {
+        let count = file.read(&mut buffer).unwrap();
+        if count == 0 {
+            break;
+        }
+        checksum.update(&buffer[..count]);
+    }
+    checksum.string().unwrap().to_string()
 }

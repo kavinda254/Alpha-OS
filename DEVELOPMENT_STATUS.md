@@ -2,7 +2,28 @@
 
 ## Current phase
 
-Phase 8 adds local file operations to
+Phase 9 adds a transfer manager to
+[standalone ALPHA Files](native-apps/files/README.md) on
+`standard-2.0-development`. The manager queues local copies and moves,
+runs two jobs concurrently, and shows animated progress, the current file,
+file count, speed, remaining data and estimated time. It supports cancellation,
+pause and resume between I/O operations, and Skip or Keep Both at conflicts.
+GIO streams regular files on background workers into private staging folders.
+Publication uses an exclusive rename and verifies the original destination.
+ALPHA Island integration is opt-in and shares transfer counts over D-Bus.
+
+- The locked release build, 10 standalone tests and both standalone GTK
+  smokes passed on Ubuntu 24.04. Disposable tests covered simultaneous jobs,
+  queued cancellation, pause and resume, conflict decisions, low space,
+  permission denial and simulated destination loss. SHA256 matched for streamed
+  copies and the cross-filesystem move.
+- The GTK smoke verified the Island opt-in and D-Bus count and open-panel
+  actions. The Shell extension passed syntax and schema checks. All 32
+  standard tests and both existing repository GTK smoke suites passed.
+
+## Previous checkpoints
+
+Phase 8 added local file operations to
 [standalone ALPHA Files](native-apps/files/README.md) on
 `standard-2.0-development`. The explorer supports multi-selection, clipboard
 copy and cut, paste, move, rename, file and folder creation, drag-to-copy,
@@ -19,8 +40,6 @@ distinct names. Cross-filesystem moves keep a recovery copy in Trash.
 - A separate cross-filesystem test verified the destination SHA256 and the
   original in Trash. All 32 standard tests and the existing desktop and
   native-app GTK smoke suites passed.
-
-## Previous checkpoints
 
 Phase 7 added [standalone ALPHA Files](native-apps/files/README.md) on
 `standard-2.0-development`. The Rust, GTK4 and GIO explorer uses the shared
@@ -112,8 +131,9 @@ motion.
 ## Next task
 
 Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM,
-including clipboard and drag-and-drop interoperability with the existing
-file manager. Track the other native app checks in the
+including ALPHA Island integration, physical removable-drive interruptions,
+and clipboard and drag-and-drop interoperability with the existing file
+manager. Track the other native app checks in the
 [development checklist](docs/native-apps/checklist.md).
 Monitor still needs live hardware telemetry and GNOME verification for ALPHA
 Island pinning and the global shortcut.

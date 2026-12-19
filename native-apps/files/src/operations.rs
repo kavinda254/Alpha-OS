@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use gio::prelude::*;
 use gtk::{gio, glib};
 
+pub mod streaming;
+
 const NOFOLLOW: gio::FileQueryInfoFlags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
 const COPY: gio::FileCopyFlags = gio::FileCopyFlags::NOFOLLOW_SYMLINKS;
 
@@ -24,6 +26,7 @@ pub enum Transfer {
 pub enum Conflict {
     Skip,
     KeepBoth,
+    Ask,
 }
 
 #[derive(Clone)]
@@ -61,6 +64,7 @@ impl Item {
 pub struct Report {
     pub done: usize,
     pub failed: usize,
+    pub skipped: usize,
     pub details: Vec<String>,
     pub cancelled: bool,
 }
@@ -98,6 +102,7 @@ pub fn batch(
     report
 }
 
+#[cfg(test)]
 pub fn transfer(
     items: &[Item],
     destination: &gio::File,
@@ -105,62 +110,8 @@ pub fn transfer(
     conflict: Conflict,
     cancel: &gio::Cancellable,
 ) -> Report {
-    let destination = folder(destination);
-    batch(items, cancel, |item, cancel| {
-        let parent = destination.as_ref().map_err(Clone::clone)?;
-        let source = local_item(&item.file)?;
-        let original = fs::symlink_metadata(&source).map_err(error)?;
-        let kind_of_source = original.file_type();
-        if kind_of_source.is_dir() && parent.starts_with(fs::canonicalize(&source).map_err(error)?)
-        {
-            return Err("A folder cannot be transferred into itself.".into());
-        }
-        let name = source.file_name().expect("non-root source");
-        let target = parent.join(name);
-        if kind == Transfer::Move && source == target {
-            return Ok(());
-        }
-        if kind == Transfer::Move {
-            check_cancel(cancel)?;
-            match publish(&source, parent, name, kind_of_source.is_dir(), conflict) {
-                Ok(()) => return Ok(()),
-                Err(move_error) if move_error.raw_os_error() == Some(libc::EXDEV) => {}
-                Err(move_error) => return Err(conflict_error(move_error)),
-            }
-        }
-
-        if conflict == Conflict::Skip {
-            check_vacant(&target)?;
-        }
-        let staged = Stage::new(parent)?;
-        let payload = staged.path.join("data");
-        let source_file = gio::File::for_path(&source);
-        copy_tree(&source_file, &gio::File::for_path(&payload), cancel)?;
-        item.check(cancel)?;
-        let current = fs::symlink_metadata(&source).map_err(error)?;
-        let snapshot = |info: &fs::Metadata| {
-            (
-                info.dev(),
-                info.ino(),
-                info.size(),
-                info.mtime(),
-                info.mtime_nsec(),
-                info.ctime(),
-                info.ctime_nsec(),
-            )
-        };
-        if snapshot(&original) != snapshot(&current) {
-            return Err("The source changed during the copy. Try again.".into());
-        }
-        publish(&payload, parent, name, kind_of_source.is_dir(), conflict)
-            .map_err(conflict_error)?;
-        if kind == Transfer::Move {
-            source_file.trash(gio::Cancellable::NONE).map_err(|err| {
-                format!("A copy was saved. The original could not be moved to Trash. {err}")
-            })?;
-        }
-        Ok(())
-    })
+    let control = streaming::Control::with_cancel(cancel.clone());
+    streaming::run(items, destination, kind, conflict, &control)
 }
 
 pub fn create(
@@ -442,7 +393,7 @@ fn publish(
     conflict: Conflict,
 ) -> io::Result<()> {
     let first = rename_exclusive(source, &parent.join(name));
-    if conflict == Conflict::Skip
+    if conflict != Conflict::KeepBoth
         || !first
             .as_ref()
             .is_err_and(|err| err.kind() == io::ErrorKind::AlreadyExists)

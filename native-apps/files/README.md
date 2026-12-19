@@ -50,16 +50,34 @@ pastes, **F2** renames, and **Alt+Enter** opens Properties.
 - Drag files onto a folder or onto empty space in a local directory to copy
   them. Use Cut and Paste or enter a destination path in **Move to Folder**
   to move them.
-- Paste skips conflicting names. **Paste and Keep Both** adds a numbered
-  suffix. Rename, creation, move, and Trash restore protect existing names.
-  A copy is staged before it appears at its final name. Copies of folders
-  use owner-only directory permissions. A move across filesystems publishes
-  the copy before moving the original to Trash. If Trash is unavailable, the
-  original stays in place. Cancel stops pending work and keeps any items
-  already completed.
+- **Paste and Keep Both** adds numbered suffixes for conflicting names.
+  Rename, creation, and Trash restore protect existing names.
 - **Delete** moves the selection to Trash. Restore from the top level of
   Trash to the original parent folder. **Shift+Delete** asks for confirmation
   before deleting the selection and any folder contents permanently.
 - Properties shows file details and supports editing local Unix permission
   bits. Copy Path copies a local path or URI. Open With offers registered
   applications, and Open in Terminal uses an installed desktop terminal.
+
+## Manage transfers
+
+Open **Transfers** in the header to see queued and active copies and moves.
+The panel shows the current file, percentage, file count, remaining bytes,
+streaming speed and estimated time left. A same-filesystem move uses an atomic
+rename, so it can complete without streaming data.
+
+Two jobs can run at once. Paused jobs and jobs waiting on conflicts keep their
+slots. Pause takes effect between I/O operations. Resume continues from the
+same stream. Cancel removes an unpublished copy and leaves completed items
+in place. When a name conflicts, choose **Skip** or **Keep Both** in the panel.
+
+Copies stream in bounded chunks to a private staging folder and publish
+atomically. Copied folders use owner-only directory permissions. A move across
+filesystems publishes its copy before moving the original to Trash. If Trash
+is unavailable, the original stays in place. If the process is forcibly
+terminated or a volume becomes inaccessible, a hidden staging directory can
+remain on that volume.
+
+Enable **Show transfers in ALPHA Island** in View Options to show the active
+and queued count in the ALPHA Island extension. The Island action opens the
+transfer panel. Files exposes only counts for this integration.

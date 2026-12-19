@@ -35,3 +35,13 @@
 .files-settings {
   padding: 8px;
 }
+
+.files-transfer-panel {
+  padding: 10px;
+}
+
+.files-transfer-row {
+  background-color: alpha(currentColor, 0.055);
+  border-radius: 12px;
+  padding: 9px;
+}

@@ -11,8 +11,11 @@ run_case() (
     export XDG_RUNTIME_DIR="$fixture/run" XDG_CURRENT_DESKTOP=GNOME
     export GTK_A11Y=none GSK_RENDERER=cairo GSETTINGS_BACKEND=memory G_DEBUG=fatal-warnings
     export LC_ALL=C.UTF-8
-    mkdir -p "$HOME/Downloads" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME/applications" "$fixture/bin"
+    export GSETTINGS_SCHEMA_DIR="$fixture/schemas"
+    mkdir -p "$HOME/Downloads" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME/applications" "$fixture/bin" "$GSETTINGS_SCHEMA_DIR"
     mkdir -m700 "$XDG_RUNTIME_DIR"
+    cp ../../standard/experience/org.alpha.desktop.gschema.xml "$GSETTINGS_SCHEMA_DIR/"
+    glib-compile-schemas --strict "$GSETTINGS_SCHEMA_DIR"
     cat > "$XDG_CONFIG_HOME/user-dirs.dirs" <<'DIRS'
 XDG_DOWNLOAD_DIR="$HOME/Downloads"
 DIRS

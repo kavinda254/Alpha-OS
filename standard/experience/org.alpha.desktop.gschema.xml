@@ -7,5 +7,6 @@
     <key name="layout" type="s"><default>'Original'</default></key>
     <key name="island" type="b"><default>true</default></key>
     <key name="monitor-in-island" type="b"><default>false</default></key>
+    <key name="files-transfers-in-island" type="b"><default>false</default></key>
   </schema>
 </schemalist>

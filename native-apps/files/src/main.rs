@@ -5,6 +5,7 @@ mod model;
 mod operations;
 #[cfg(test)]
 mod tests;
+mod transfers;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -153,6 +154,7 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
     content.append(&tabs);
     shell.set_navigation_content(&content);
     let file_ui = file_actions::FileUi::new(&shell.window, &content);
+    shell.header.pack_end(file_ui.transfers.button());
     let file_menu = gtk::MenuButton::builder()
         .icon_name("document-new-symbolic")
         .tooltip_text("File actions")
@@ -186,6 +188,9 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
         "files-theme",
         &["System", "Light", "Dark"],
     );
+    if let Some(control) = file_actions::island_setting() {
+        settings.append(&control);
+    }
     popover.set_child(Some(&settings));
     options.set_popover(Some(&popover));
     shell.header.pack_end(&options);

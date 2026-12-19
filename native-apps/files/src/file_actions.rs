@@ -8,6 +8,7 @@ use gtk::{gdk, gio, glib};
 use crate::{
     locations::Location,
     operations::{self as ops, Conflict, Item, Report, Transfer},
+    transfers::{Manager, Request},
     Files,
 };
 
@@ -111,6 +112,7 @@ pub struct FileUi {
     job: RefCell<Option<gio::Cancellable>>,
     closing: Cell<bool>,
     clipboard: RefCell<Option<ClipboardItems>>,
+    pub transfers: Rc<Manager>,
 }
 
 impl FileUi {
@@ -140,6 +142,7 @@ impl FileUi {
             job: RefCell::new(None),
             closing: Cell::new(false),
             clipboard: RefCell::new(None),
+            transfers: Manager::new(),
         }
     }
 
@@ -176,9 +179,10 @@ pub fn bind(window: &adw::ApplicationWindow, files: &Rc<Files>) {
     let weak = Rc::downgrade(files);
     window.connect_close_request(move |_| {
         if let Some(files) = weak.upgrade() {
-            if files.file_ui.job.borrow().is_some() {
+            if files.file_ui.job.borrow().is_some() || files.file_ui.transfers.busy() {
                 files.file_ui.closing.set(true);
                 files.file_ui.cancel();
+                files.file_ui.transfers.cancel_all();
                 return glib::Propagation::Stop;
             }
         }
@@ -199,6 +203,51 @@ pub fn bind(window: &adw::ApplicationWindow, files: &Rc<Files>) {
             update(&files);
         }
     });
+    let show = gio::SimpleAction::new("show-transfers", None);
+    let weak = Rc::downgrade(files);
+    show.connect_activate(move |_, _| {
+        if let Some(files) = weak.upgrade() {
+            files.file_ui.transfers.show();
+        }
+    });
+    window.add_action(&show);
+    if let Some(app) = window.application() {
+        let status =
+            gio::SimpleAction::new_stateful("transfer-status", None, &(0_u32, 0_u32).to_variant());
+        app.add_action(&status);
+        let show = gio::SimpleAction::new("show-transfers", None);
+        let weak_window = window.downgrade();
+        show.connect_activate(move |_, _| {
+            if let Some(window) = weak_window.upgrade() {
+                window.present();
+                let _ = WidgetExt::activate_action(&window, "win.show-transfers", None);
+            }
+        });
+        app.add_action(&show);
+        let weak = Rc::downgrade(files);
+        files.file_ui.transfers.connect_changed(move || {
+            if let Some(files) = weak.upgrade() {
+                let counts = files.file_ui.transfers.counts().to_variant();
+                if status.state().as_ref() != Some(&counts) {
+                    status.set_state(&counts);
+                }
+                update(&files);
+            }
+        });
+    }
+}
+
+pub fn island_setting() -> Option<gtk::CheckButton> {
+    let schema = gio::SettingsSchemaSource::default()?.lookup("org.alpha.desktop", true)?;
+    let key = "files-transfers-in-island";
+    if !schema.has_key(key) {
+        return None;
+    }
+    let settings = gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None);
+    let control = gtk::CheckButton::with_label("Show transfers in ALPHA Island");
+    control.set_widget_name("files-transfers-island");
+    settings.bind(key, &control, "active").build();
+    Some(control)
 }
 
 pub fn update(files: &Files) {
@@ -225,16 +274,19 @@ pub fn update(files: &Files) {
     let formats = window.clipboard().formats();
     let paste = formats.contain_mime_type(GNOME_CLIPBOARD) || formats.contain_mime_type(URI_LIST);
     let idle = files.file_ui.job.borrow().is_none();
+    let can_change_files = idle && !files.file_ui.transfers.busy();
     for &(command, name, _, _) in COMMANDS {
         let enabled = match command {
-            Command::NewFolder | Command::NewFile | Command::Terminal => local,
-            Command::Cut | Command::Move | Command::Trash => local && count > 0,
+            Command::NewFolder | Command::NewFile => local && can_change_files,
+            Command::Terminal => local,
+            Command::Cut | Command::Move => local && count > 0,
+            Command::Trash => local && count > 0 && can_change_files,
             Command::Copy => count > 0 && !trash,
             Command::Path => count > 0,
-            Command::Rename => local && count == 1,
+            Command::Rename => local && count == 1 && can_change_files,
             Command::Paste | Command::KeepBoth => local && paste,
-            Command::Restore => can_restore,
-            Command::Delete => (local || trash) && count > 0,
+            Command::Restore => can_restore && can_change_files,
+            Command::Delete => (local || trash) && count > 0 && can_change_files,
             Command::Properties | Command::OpenWith => count == 1,
             Command::SelectAll => browser
                 .as_ref()
@@ -321,7 +373,7 @@ fn run(files: &Rc<Files>, command: Command) {
                 let conflict = if matches!(command, Command::KeepBoth) {
                     Conflict::KeepBoth
                 } else {
-                    Conflict::Skip
+                    Conflict::Ask
                 };
                 paste(files, &window.clipboard(), destination, conflict);
             }
@@ -348,7 +400,7 @@ fn run(files: &Rc<Files>, command: Command) {
                             items.clone(),
                             folder,
                             Transfer::Move,
-                            Conflict::Skip,
+                            Conflict::Ask,
                             None,
                         );
                     } else {
@@ -513,7 +565,7 @@ pub fn drop_files(files: &Rc<Files>, sources: Vec<gio::File>, folder: gio::File)
         return false;
     }
     let items = sources.into_iter().map(Item::new).collect();
-    transfer(files, items, folder, Transfer::Copy, Conflict::Skip, None)
+    transfer(files, items, folder, Transfer::Copy, Conflict::Ask, None)
 }
 
 fn transfer(
@@ -524,23 +576,42 @@ fn transfer(
     conflict: Conflict,
     clear: Option<(gdk::Clipboard, gdk::ContentProvider)>,
 ) -> bool {
+    let ui = &files.file_ui;
+    if ui.job.borrow().is_some() || ui.closing.get() {
+        ui.message("Wait for the current file operation to finish.");
+        return false;
+    }
     let count = items.len();
-    start(
-        files,
-        if kind == Transfer::Move {
-            "Moving…"
-        } else {
-            "Copying…"
+    let weak = Rc::downgrade(files);
+    ui.transfers.enqueue(
+        Request {
+            items,
+            destination: folder,
+            kind,
+            conflict,
         },
-        move |cancel| ops::transfer(&items, &folder, kind, conflict, cancel),
         move |report| {
             if let Some((clipboard, provider)) = clear {
                 if report.done == count && clipboard.content().as_ref() == Some(&provider) {
                     let _ = clipboard.set_content(gdk::ContentProvider::NONE);
                 }
             }
+            if let Some(files) = weak.upgrade() {
+                if files.file_ui.closing.get() {
+                    close_if_idle(&files);
+                } else {
+                    if report.failed > 0 {
+                        let toast = adw::Toast::new("A transfer finished with errors");
+                        toast.set_button_label(Some("Show Transfers"));
+                        toast.set_action_name(Some("win.show-transfers"));
+                        files.file_ui.overlay.add_toast(toast);
+                    }
+                    refresh_browsers(&files);
+                }
+            }
         },
-    )
+    );
+    true
 }
 
 fn batch(
@@ -583,7 +654,7 @@ fn start(
     finished: impl FnOnce(&Report) + 'static,
 ) -> bool {
     let ui = &files.file_ui;
-    if ui.job.borrow().is_some() {
+    if ui.job.borrow().is_some() || ui.transfers.busy() {
         ui.message("Another file operation is in progress.");
         return false;
     }
@@ -609,17 +680,31 @@ fn start(
             ui.message("The file operation did not finish.");
         }
         if ui.closing.get() {
-            if let Some(window) = ui.window.upgrade() {
-                window.close();
-            }
+            close_if_idle(&files);
         } else {
-            for browser in files.pages.borrow().values() {
-                browser.reload();
-            }
-            update(&files);
+            refresh_browsers(&files);
         }
     });
     true
+}
+
+fn close_if_idle(files: &Files) {
+    let ui = &files.file_ui;
+    if ui.job.borrow().is_none() && !ui.transfers.busy() {
+        let window = ui.window.clone();
+        glib::idle_add_local_once(move || {
+            if let Some(window) = window.upgrade() {
+                window.close();
+            }
+        });
+    }
+}
+
+fn refresh_browsers(files: &Files) {
+    for browser in files.pages.borrow().values() {
+        browser.reload();
+    }
+    update(files);
 }
 
 fn show_report(ui: &FileUi, report: &Report) {

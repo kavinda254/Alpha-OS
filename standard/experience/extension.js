@@ -11,6 +11,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 const launch = page => Gio.Subprocess.new(['/usr/bin/python3',
     '/usr/share/alpha-standard/experience.py', page], Gio.SubprocessFlags.NONE);
 const monitorId = 'org.alpha.Monitor.Native';
+const filesId = 'org.alpha.Files.Native';
 
 export default class Island extends Extension {
     enable() {
@@ -22,6 +23,9 @@ export default class Island extends Extension {
         this.button.add_child(this.label);
         this.button.menu.addAction('Open notification', () => Main.messageTray._notification?.activate());
         this.button.menu.addAction('Downloads and transfers', () => launch('Island'));
+        this.filesLink = this.button.menu.addAction('ALPHA Files transfers',
+            () => this.filesActions?.activate_action('show-transfers', null));
+        this.filesLink.visible = false;
         for (const action of ['Previous', 'PlayPause', 'Next'])
             this.button.menu.addAction(action === 'PlayPause' ? 'Play / pause' : action,
                 () => launch(action));
@@ -62,6 +66,8 @@ export default class Island extends Extension {
         watch(this.settings, 'changed::progress', () => this.refresh());
         watch(this.settings, 'changed::island', () => this.refresh());
         watch(this.settings, 'changed::monitor-in-island', () => this.syncMonitor());
+        watch(this.settings, 'changed::files-transfers-in-island', () => this.syncFiles());
+        this.syncFiles();
         watch(Gio.AppInfoMonitor.get(), 'changed', () => this.syncMonitor());
         this.connections.push([global.window_manager,
             global.window_manager.connect_after('map', (_, actor) => this.pinMonitor(actor.meta_window))]);
@@ -153,6 +159,41 @@ export default class Island extends Extension {
         this.pinnedMonitors.clear();
     }
 
+    syncFiles() {
+        if (!this.settings.get_boolean('files-transfers-in-island')) {
+            this.stopFilesWatch();
+            this.refresh();
+            return;
+        }
+        if (this.filesWatch)
+            return;
+        this.filesWatch = Gio.bus_watch_name(Gio.BusType.SESSION, filesId,
+            Gio.BusNameWatcherFlags.NONE, (connection, name) => {
+                this.disconnectFilesActions();
+                this.filesActions = Gio.DBusActionGroup.get(connection, name, '/org/alpha/Files/Native');
+                this.filesSignals = ['action-added', 'action-state-changed', 'action-removed']
+                    .map(signal => this.filesActions.connect(signal, () => this.refresh()));
+                this.refresh();
+            }, () => {
+                this.disconnectFilesActions();
+                this.refresh();
+            });
+    }
+
+    disconnectFilesActions() {
+        for (const signal of this.filesSignals ?? [])
+            this.filesActions.disconnect(signal);
+        this.filesSignals = [];
+        this.filesActions = null;
+    }
+
+    stopFilesWatch() {
+        if (this.filesWatch)
+            Gio.bus_unwatch_name(this.filesWatch);
+        this.filesWatch = 0;
+        this.disconnectFilesActions();
+    }
+
     switchSpace() {
         const p = this.profile();
         const saved = this.settings.get_string('baseline');
@@ -178,12 +219,18 @@ export default class Island extends Extension {
     refresh() {
         this.button.visible = this.settings.get_boolean('island');
         const battery = this.power?.get_cached_property?.('Percentage')?.deepUnpack();
-        const info = this.settings.get_string('progress') || this.notice || this.profile()?.name || 'ALPHA';
+        const [running, queued] = this.filesActions?.has_action('transfer-status')
+            ? this.filesActions.get_action_state('transfer-status').deepUnpack() : [0, 0];
+        const transfers = running + queued;
+        this.filesLink.visible = transfers > 0 && this.filesActions?.has_action('show-transfers');
+        const fileActivity = transfers > 0 ? `${transfers} file ${transfers === 1 ? 'transfer' : 'transfers'}` : '';
+        const info = this.settings.get_string('progress') || fileActivity || this.notice || this.profile()?.name || 'ALPHA';
         this.label.text = 'α   ' + info + (battery > 0 ? '   ·   ' + Math.round(battery) + '%' : '');
     }
 
     disable() {
         Main.wm.removeKeybinding('search');
+        this.stopFilesWatch();
         this.unpinMonitors();
         this.cancel?.cancel();
         this.cancel = null;
@@ -196,6 +243,7 @@ export default class Island extends Extension {
         this.connections = [];
         this.button.destroy();
         this.monitorLinks = null;
+        this.filesLink = null;
         this.power = null;
         const saved = this.settings.get_string('baseline');
         if (saved) {
