@@ -47,7 +47,7 @@ impl Item {
         }
     }
 
-    fn check(&self, cancel: &gio::Cancellable) -> Result<(), String> {
+    pub(crate) fn check(&self, cancel: &gio::Cancellable) -> Result<(), String> {
         check_cancel(cancel)?;
         if let Some(expected) = &self.identity {
             let info = self
@@ -71,6 +71,7 @@ pub struct Report {
     pub skipped: usize,
     pub details: Vec<String>,
     pub cancelled: bool,
+    pub transferred: Vec<gio::File>,
 }
 
 impl Report {

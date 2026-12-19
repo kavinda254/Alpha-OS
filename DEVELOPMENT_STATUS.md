@@ -2,7 +2,28 @@
 
 ## Current phase
 
-Phase 10 extends [standalone ALPHA Files](native-apps/files/README.md) with
+Phase 11 adds ALPHA Peek and ALPHA Drop to
+[standalone ALPHA Files](native-apps/files/README.md). Space opens a read-only
+preview for selected files. Peek displays raster images, the first PDF page,
+text and source code, audio and video controls, archive listings, and file
+metadata. Media starts paused, and archive previews leave entries in place.
+Drop collects file references from multiple folders in a floating shelf.
+Copy mode preserves the sources. Move mode uses the transfer queue and
+clears shelf entries after successful moves.
+
+- The locked release build, 15 standalone tests, all five standalone GTK
+  smokes, all 32 standard tests, and both repository GTK suites passed on
+  Ubuntu 24.04. Peek verified image and PDF rendering, text and source code,
+  WAV preparation, WebM playback, ZIP and TAR listings, and link metadata.
+  The executable script fixture was previewed without running it.
+- The Drop smoke dragged files from two source folders, verified copied and
+  moved files with SHA-256, and kept both files when a move conflict was
+  skipped. It also verified shelf removal and a copy acknowledgement for an
+  ordinary drag offering both copy and move.
+
+## Previous checkpoints
+
+Phase 10 extended [standalone ALPHA Files](native-apps/files/README.md) with
 split panes, session tab restoration, sidebar customization, bookmarks,
 folder colors and labels, batch rename, SHA-256 checksums, ZIP and TAR
 archives, and keyboard shortcuts. GIO and GVfs expose desktop-managed USB
@@ -20,8 +41,6 @@ files before publication.
   share through GVfs. The container lacked UDisks access for physical USB
   and NTFS verification. All 32 standard tests and both repository GTK
   smoke suites passed.
-
-## Previous checkpoints
 
 Phase 9 added a transfer manager to
 [standalone ALPHA Files](native-apps/files/README.md) on
@@ -155,8 +174,9 @@ motion.
 
 Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM. Check
 physical USB mount and eject, Windows NTFS access, removable-drive
-interruptions, ALPHA Island integration, and clipboard and drag-and-drop
-interoperability with the existing file manager. Track the other native app
-checks in the [development checklist](docs/native-apps/checklist.md).
+interruptions, ALPHA Island integration, Peek media playback, and ALPHA Files
+clipboard and Drop drag-and-drop interoperability with the existing file manager.
+Track the other native app checks in the
+[development checklist](docs/native-apps/checklist.md).
 Monitor still needs live hardware telemetry and GNOME verification for ALPHA
 Island pinning and the global shortcut.

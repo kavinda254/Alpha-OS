@@ -124,21 +124,7 @@ impl Thumbnails {
                     .flatten();
                 let Some(cache) = weak.upgrade() else { return };
                 cache.active.set(cache.active.get() - 1);
-                let texture = pixels.map(|p| {
-                    let format = if p.alpha {
-                        gdk::MemoryFormat::R8g8b8a8
-                    } else {
-                        gdk::MemoryFormat::R8g8b8
-                    };
-                    gdk::MemoryTexture::new(
-                        p.width,
-                        p.height,
-                        format,
-                        &glib::Bytes::from_owned(p.bytes),
-                        p.stride,
-                    )
-                    .upcast::<gdk::Texture>()
-                });
+                let texture = pixels.map(Pixels::texture);
                 if let (Some(image), Some(texture)) = (request.image(), texture.as_ref()) {
                     image.set_paintable(Some(texture));
                 }
@@ -155,12 +141,53 @@ impl Thumbnails {
     }
 }
 
-struct Pixels {
+pub struct Pixels {
     width: i32,
     height: i32,
     stride: usize,
     alpha: bool,
     bytes: Vec<u8>,
+}
+
+impl Pixels {
+    pub fn from_pixbuf(image: &Pixbuf) -> Self {
+        let stride = image.rowstride() as usize;
+        let mut bytes = image.read_pixel_bytes().to_vec();
+        bytes.resize(stride * image.height() as usize, 0);
+        Self {
+            width: image.width(),
+            height: image.height(),
+            stride,
+            alpha: image.has_alpha(),
+            bytes,
+        }
+    }
+
+    pub fn texture(self) -> gdk::Texture {
+        let format = if self.alpha {
+            gdk::MemoryFormat::R8g8b8a8
+        } else {
+            gdk::MemoryFormat::R8g8b8
+        };
+        gdk::MemoryTexture::new(
+            self.width,
+            self.height,
+            format,
+            &glib::Bytes::from_owned(self.bytes),
+            self.stride,
+        )
+        .upcast()
+    }
+}
+
+pub fn scaled_raster(path: &std::path::Path, side: i32) -> Option<Pixels> {
+    let (_, width, height) = Pixbuf::file_info(path)?;
+    if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 16_000_000 {
+        return None;
+    }
+    Pixbuf::from_file_at_scale(path, side, side, true)
+        .ok()
+        .map(|image| Pixels::from_pixbuf(&image))
 }
 
 fn decode(key: &Key) -> Option<Pixels> {
@@ -181,24 +208,11 @@ fn decode(key: &Key) -> Option<Pixels> {
     {
         return None;
     }
-    let path = format!("/proc/self/fd/{}", file.as_raw_fd());
-    let (_, width, height) = Pixbuf::file_info(&path)?;
-    if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 16_000_000 {
-        return None;
-    }
-    let image = Pixbuf::from_file_at_scale(&path, SIDE, SIDE, true).ok()?;
+    let path = std::path::PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+    let pixels = scaled_raster(&path, SIDE)?;
     let current = file.metadata().ok()?;
     if (metadata.ctime(), metadata.ctime_nsec()) != (current.ctime(), current.ctime_nsec()) {
         return None;
     }
-    let stride = image.rowstride() as usize;
-    let mut bytes = image.read_pixel_bytes().to_vec();
-    bytes.resize(stride * image.height() as usize, 0);
-    Some(Pixels {
-        width: image.width(),
-        height: image.height(),
-        stride,
-        alpha: image.has_alpha(),
-        bytes,
-    })
+    Some(pixels)
 }

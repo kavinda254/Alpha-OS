@@ -13,7 +13,12 @@ use crate::{
     thumbnails::Thumbnails,
 };
 
-pub type DropFiles = Rc<dyn Fn(Vec<gio::File>, gio::File) -> bool>;
+pub enum DropItems {
+    Files(Vec<gio::File>),
+    Shelf(crate::shelf::Payload),
+}
+
+pub type DropFiles = Rc<dyn Fn(DropItems, gio::File) -> bool>;
 
 pub struct Browser {
     pub root: gtk::Box,
@@ -908,7 +913,7 @@ fn factory(
                     let item = entry(&object);
                     item.directory && item.file.path().is_some()
                 });
-            folder && drop.actions().contains(gdk::DragAction::COPY)
+            folder && !drop_action(drop).is_empty()
         });
         tile.add_controller(target);
         item.set_child(Some(&tile));
@@ -987,12 +992,54 @@ fn selected(selection: &gtk::MultiSelection) -> Vec<Item> {
         .collect()
 }
 
-fn drop_target(drop_files: impl Fn(Vec<gio::File>) -> bool + 'static) -> gtk::DropTarget {
-    let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
-    target.connect_drop(move |_, value, _, _| {
-        value
-            .get::<gdk::FileList>()
-            .is_ok_and(|files| drop_files(files.files()))
+fn drop_target(drop_files: impl Fn(DropItems) -> bool + 'static) -> gtk::DropTarget {
+    let target = gtk::DropTarget::new(
+        crate::shelf::Payload::static_type(),
+        gdk::DragAction::COPY | gdk::DragAction::MOVE,
+    );
+    target.set_types(&[
+        crate::shelf::Payload::static_type(),
+        gdk::FileList::static_type(),
+    ]);
+    let motion = |target: &gtk::DropTarget, _, _| {
+        target
+            .current_drop()
+            .map_or(gdk::DragAction::empty(), |drop| drop_action(&drop))
+    };
+    target.connect_enter(motion);
+    target.connect_motion(motion);
+    target.connect_drop(move |target, value, _, _| {
+        let Some(drop) = target.current_drop() else {
+            return false;
+        };
+        if let Ok(shelf) = value.get::<crate::shelf::Payload>() {
+            let expected = if shelf.kind == crate::operations::Transfer::Move {
+                gdk::DragAction::MOVE
+            } else {
+                gdk::DragAction::COPY
+            };
+            return drop.drag().is_some()
+                && drop_action(&drop) == expected
+                && drop_files(DropItems::Shelf(shelf));
+        }
+        drop_action(&drop) == gdk::DragAction::COPY
+            && value
+                .get::<gdk::FileList>()
+                .is_ok_and(|files| drop_files(DropItems::Files(files.files())))
     });
     target
+}
+
+fn drop_action(drop: &gdk::Drop) -> gdk::DragAction {
+    // Only an in-process shelf move may acknowledge MOVE to a drag source.
+    if drop.drag().is_some()
+        && drop
+            .formats()
+            .contains_type(crate::shelf::Payload::static_type())
+        && drop.actions().contains(gdk::DragAction::MOVE)
+    {
+        gdk::DragAction::MOVE
+    } else {
+        drop.actions() & gdk::DragAction::COPY
+    }
 }

@@ -1265,6 +1265,420 @@ fn file_workspace_smoke() {
 }
 
 #[test]
+#[ignore = "requires the disposable GTK and media session in tests/smoke.sh"]
+fn file_peek_smoke() {
+    let fixture = std::path::PathBuf::from(std::env::var_os("ALPHA_FILES_TEST_ROOT").unwrap());
+    let home = glib::home_dir();
+    assert_eq!(home, fixture.join("home"));
+    let directory = home.join("Previews");
+    let text = directory.join("message.txt");
+    fs::write(&text, "සිංහල Preview\nPlain text").unwrap();
+    fs::write(
+        directory.join("example.rs"),
+        "fn main() { println!(\"hello\"); }\n",
+    )
+    .unwrap();
+    let marker = home.join("executed");
+    let script = directory.join("untrusted.sh");
+    fs::write(
+        &script,
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&script, directory.join("script-link")).unwrap();
+    let image =
+        gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 48, 32).unwrap();
+    image.fill(0x3689e6ff);
+    image
+        .savev(directory.join("picture.png"), "png", &[])
+        .unwrap();
+    let input = Item::new(gio::File::for_path(&text));
+    for archive in ["package.zip", "package.tar.gz"] {
+        operations::archives::compress(
+            std::slice::from_ref(&input),
+            &gio::File::for_path(&directory),
+            archive,
+            &gio::Cancellable::new(),
+        )
+        .unwrap();
+    }
+    let before = sha256(&script);
+
+    adw::init().unwrap();
+    glib::set_prgname(Some("alpha-files"));
+    initialize();
+    let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+    app.register(gio::Cancellable::NONE).unwrap();
+    let (window, files) = build(&app);
+    window.present();
+    let browser = files.active().unwrap();
+    browser.visit(Location::Folder(gio::File::for_path(&directory)));
+    until("preview fixtures listed", || {
+        browser.selection.n_items() == 10
+    });
+    let window_id = x11_window("ALPHA Files");
+    let select = |name: &str, exclusive| {
+        let file = gio::File::for_path(directory.join(name));
+        let index = items(&browser)
+            .iter()
+            .position(|item| item.equal(&file))
+            .unwrap();
+        browser.selection.select_item(index as u32, exclusive);
+    };
+    let open = || {
+        browser.focus_view();
+        assert!(std::process::Command::new("xdotool")
+            .args(["windowfocus", "--sync", &window_id])
+            .status()
+            .unwrap()
+            .success());
+        assert!(std::process::Command::new("xdotool")
+            .args(["key", "--clearmodifiers", "space"])
+            .status()
+            .unwrap()
+            .success());
+        operation_dialog::<adw::Window>("files-peek")
+    };
+    let ready = |preview: &adw::Window, name: &str| {
+        let root = preview.upcast_ref();
+        until(name, || {
+            !widgets(root, name).is_empty() || !widgets(root, "files-peek-error").is_empty()
+        });
+        if let Some(error) = widgets(root, "files-peek-error").first() {
+            panic!(
+                "{name}: {}",
+                error.downcast_ref::<gtk::Label>().unwrap().text()
+            );
+        }
+    };
+    let preview_text = |preview: &adw::Window, name: &str| {
+        let buffer = find::<gtk::TextView>(preview.upcast_ref(), name).buffer();
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false)
+    };
+    for (file, widget) in [
+        ("picture.png", "files-peek-image"),
+        ("document.pdf", "files-peek-pdf"),
+        ("tone.wav", "files-peek-audio"),
+        ("video.webm", "files-peek-video"),
+        ("package.zip", "files-peek-archive"),
+        ("package.tar.gz", "files-peek-archive"),
+        ("script-link", "files-peek-information"),
+    ] {
+        select(file, true);
+        let preview = open();
+        ready(&preview, widget);
+        let root = preview.upcast_ref();
+        assert_eq!(find::<gtk::Label>(root, "files-peek-name").text(), file);
+        if widget == "files-peek-audio" || widget == "files-peek-video" {
+            let media = if widget == "files-peek-audio" {
+                find::<gtk::MediaControls>(root, widget)
+                    .media_stream()
+                    .unwrap()
+            } else {
+                find::<gtk::Video>(root, widget).media_stream().unwrap()
+            };
+            until("media prepared", || {
+                media.is_prepared() || media.error().is_some()
+            });
+            assert!(media.error().is_none(), "{file}: {:?}", media.error());
+            assert!(!media.is_playing());
+            if widget == "files-peek-video" {
+                assert!(media.has_video());
+                media.play();
+                until("video played", || media.timestamp() > 0);
+            } else {
+                assert!(media.has_audio());
+            }
+        } else if widget == "files-peek-archive" {
+            assert!(preview_text(&preview, widget).contains("message.txt"));
+        } else if widget == "files-peek-information" {
+            assert!(find::<gtk::Label>(root, "files-peek-metadata")
+                .text()
+                .contains("Symbolic link"));
+        }
+        preview.close();
+    }
+
+    select("example.rs", true);
+    select("message.txt", false);
+    let preview = open();
+    ready(&preview, "files-peek-text");
+    assert!(preview_text(&preview, "files-peek-text").contains("fn main()"));
+    click(preview.upcast_ref(), "files-peek-next");
+    ready(&preview, "files-peek-text");
+    assert!(preview_text(&preview, "files-peek-text").contains("සිංහල Preview"));
+    preview.close();
+    select("untrusted.sh", true);
+    let preview = open();
+    ready(&preview, "files-peek-text");
+    assert!(preview_text(&preview, "files-peek-text").starts_with("#!/bin/sh"));
+    preview.close();
+    assert!(!marker.exists() && !fixture.join("opened").exists());
+    assert_eq!(sha256(&script), before);
+    window.destroy();
+}
+
+fn x11_window(title: &str) -> String {
+    let mut id = None;
+    until(title, || {
+        let output = std::process::Command::new("xdotool")
+            .args(["search", "--onlyvisible", "--name", &format!("^{title}$")])
+            .output()
+            .unwrap();
+        id = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .next()
+            .map(str::to_owned);
+        id.is_some()
+    });
+    id.unwrap()
+}
+
+fn cross_window_drag(
+    from: (&gtk::Widget, &str, &str),
+    to: (&gtk::Widget, &str, &str),
+) -> std::process::Child {
+    let mut bounds = None;
+    until("drag source and target mapped", || {
+        bounds = label_bounds(from.0, from.0, from.2).zip(label_bounds(to.0, to.0, to.2));
+        bounds.is_some()
+    });
+    let (origin, target) = bounds.unwrap();
+    let x = |rect: gtk::graphene::Rect| (rect.x() + 18.0) as i32;
+    let y = |rect: gtk::graphene::Rect| (rect.y() + rect.height() / 2.0) as i32;
+    std::process::Command::new("xdotool")
+        .args([
+            "windowfocus",
+            "--sync",
+            from.1,
+            "mousemove",
+            "--window",
+            from.1,
+            &x(origin).to_string(),
+            &y(origin).to_string(),
+            "mousedown",
+            "1",
+            "sleep",
+            "0.1",
+            "mousemove",
+            "--window",
+            from.1,
+            &(x(origin) + 36).to_string(),
+            &y(origin).to_string(),
+            "sleep",
+            "0.15",
+            "mousemove",
+            "--window",
+            from.1,
+            &(x(origin) + 62).to_string(),
+            &y(origin).to_string(),
+            "sleep",
+            "0.18",
+            "mousemove",
+            "--window",
+            to.1,
+            &x(target).to_string(),
+            &y(target).to_string(),
+            "sleep",
+            "0.2",
+            "mousemove",
+            "--window",
+            to.1,
+            &(x(target) + 12).to_string(),
+            &y(target).to_string(),
+            "sleep",
+            "0.3",
+            "mouseup",
+            "1",
+        ])
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+#[ignore = "requires disposable data and real X11 drags in tests/smoke.sh"]
+fn file_drop_smoke() {
+    let fixture = std::path::PathBuf::from(std::env::var_os("ALPHA_FILES_TEST_ROOT").unwrap());
+    let home = glib::home_dir();
+    assert_eq!(home, fixture.join("home"));
+    let first_dir = home.join("First source");
+    let second_dir = home.join("Second source");
+    let copies = home.join("Copy destination");
+    let moves = home.join("Move destination");
+    for folder in [&first_dir, &second_dir, &copies, &moves] {
+        fs::create_dir(folder).unwrap();
+    }
+    let first = first_dir.join("first.txt");
+    let second = second_dir.join("second.txt");
+    fs::write(&first, "first disposable file").unwrap();
+    fs::write(&second, "second disposable file").unwrap();
+    let first_hash = sha256(&first);
+    let second_hash = sha256(&second);
+
+    adw::init().unwrap();
+    glib::set_prgname(Some("alpha-files"));
+    initialize();
+    let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+    app.register(gio::Cancellable::NONE).unwrap();
+    let (window, files) = build(&app);
+    window.set_default_size(790, 560);
+    window.present();
+    let root = window.upcast_ref();
+    let main_id = x11_window("ALPHA Files");
+    click(root, "files-open-drop");
+    let shelf: adw::Window = operation_dialog("files-drop");
+    let shelf_root = shelf.upcast_ref();
+    let shelf_id = x11_window("ALPHA Drop");
+    assert!(std::process::Command::new("xdotool")
+        .args([
+            "windowmove",
+            &main_id,
+            "12",
+            "20",
+            "windowmove",
+            &shelf_id,
+            "865",
+            "32",
+        ])
+        .status()
+        .unwrap()
+        .success());
+    let browser = files.active().unwrap();
+    let visit = |path: &std::path::Path| browser.visit(Location::Folder(gio::File::for_path(path)));
+    let list: gtk::ListBox = find(shelf_root, "files-drop-list");
+    let hint: gtk::Label = find(shelf_root, "files-drop-hint");
+    assert!(hint.text().starts_with("Copy mode"));
+    for (folder, name, index) in [(&first_dir, "first.txt", 0), (&second_dir, "second.txt", 1)] {
+        visit(folder);
+        let mut drag = cross_window_drag(
+            (root, &main_id, name),
+            (shelf_root, &shelf_id, &hint.text()),
+        );
+        until("file collected and checked", || {
+            list.row_at_index(index).is_some_and(|row| {
+                find::<gtk::Label>(row.upcast_ref(), "files-drop-source").text()
+                    == folder.to_string_lossy().as_ref()
+            })
+        });
+        assert!(drag.wait().unwrap().success());
+    }
+    assert_eq!(sha256(&first), first_hash);
+    assert_eq!(sha256(&second), second_hash);
+
+    visit(&home);
+    list.select_row(list.row_at_index(0).as_ref());
+    list.select_row(list.row_at_index(1).as_ref());
+    let mut drag = cross_window_drag(
+        (shelf_root, &shelf_id, "first.txt"),
+        (root, &main_id, "Copy destination"),
+    );
+    until("both files copied from the shelf", || {
+        copies.join("first.txt").exists()
+            && copies.join("second.txt").exists()
+            && !files.file_ui.busy()
+    });
+    assert!(drag.wait().unwrap().success());
+    assert_eq!(sha256(&copies.join("first.txt")), first_hash);
+    assert_eq!(sha256(&copies.join("second.txt")), second_hash);
+    assert_eq!(sha256(&first), first_hash);
+    assert_eq!(sha256(&second), second_hash);
+
+    click(
+        list.row_at_index(0).unwrap().upcast_ref(),
+        "files-drop-remove",
+    );
+    assert!(list.row_at_index(1).is_none() && first.exists());
+    let mode: gtk::ToggleButton = find(shelf_root, "files-drop-move");
+    mode.set_active(true);
+    assert!(hint.text().starts_with("Move mode"));
+    let destination = moves.join("second.txt");
+    fs::write(&destination, "existing destination").unwrap();
+    let mut drag = cross_window_drag(
+        (shelf_root, &shelf_id, "second.txt"),
+        (root, &main_id, "Move destination"),
+    );
+    let manager = &files.file_ui.transfers;
+    until("shelf move submitted", || manager.busy());
+    assert!(drag.wait().unwrap().success());
+    manager.show();
+    let popover = manager.button().popover().unwrap();
+    let mut skip = None;
+    until("shelf move needs a conflict decision", || {
+        skip = widgets(popover.upcast_ref(), "files-transfer-skip")
+            .into_iter()
+            .find(|widget| widget.is_mapped());
+        skip.is_some()
+    });
+    skip.unwrap()
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    until("conflicting shelf move skipped", || !manager.busy());
+    popover.popdown();
+    assert_eq!(sha256(&second), second_hash);
+    assert_eq!(
+        fs::read_to_string(&destination).unwrap(),
+        "existing destination"
+    );
+    assert!(list.row_at_index(0).is_some());
+    fs::remove_file(&destination).unwrap();
+
+    let mut drag = cross_window_drag(
+        (shelf_root, &shelf_id, "second.txt"),
+        (root, &main_id, "Move destination"),
+    );
+    until(
+        "confirmed move completes and removes the shelf reference",
+        || destination.exists() && list.row_at_index(0).is_none(),
+    );
+    assert!(drag.wait().unwrap().success());
+    assert_eq!(sha256(&destination), second_hash);
+    assert!(!second.exists() && first.exists());
+    shelf.close();
+
+    let ordinary = adw::Window::builder()
+        .title("Ordinary drag fixture")
+        .transient_for(&window)
+        .default_width(330)
+        .default_height(150)
+        .build();
+    let label = gtk::Label::new(Some("Drag ordinary file"));
+    let source = gtk::DragSource::new();
+    source.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    source.set_content(Some(&file_actions::provider(
+        &[gio::File::for_path(&first)],
+        false,
+    )));
+    let result = Rc::new(Cell::new(None));
+    let acknowledged = result.clone();
+    source.connect_drag_end(move |_, _, delete| acknowledged.set(Some(delete)));
+    label.add_controller(source);
+    ordinary.set_content(Some(&label));
+    ordinary.present();
+    let ordinary_id = x11_window("Ordinary drag fixture");
+    assert!(std::process::Command::new("xdotool")
+        .args(["windowmove", &ordinary_id, "865", "32"])
+        .status()
+        .unwrap()
+        .success());
+    let mut drag = cross_window_drag(
+        (ordinary.upcast_ref(), &ordinary_id, "Drag ordinary file"),
+        (root, &main_id, "Move destination"),
+    );
+    until("ordinary drag acknowledged as a copy", || {
+        moves.join("first.txt").exists() && result.get().is_some()
+    });
+    assert!(drag.wait().unwrap().success());
+    assert_eq!(result.get(), Some(false));
+    assert_eq!(sha256(&moves.join("first.txt")), first_hash);
+    assert_eq!(sha256(&first), first_hash);
+    ordinary.destroy();
+    window.destroy();
+}
+
+#[test]
 fn streaming_pause_resume_reports_real_bytes() {
     use std::os::unix::fs::FileExt;
 

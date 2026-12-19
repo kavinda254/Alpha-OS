@@ -3,7 +3,9 @@ mod file_actions;
 mod locations;
 mod model;
 mod operations;
+mod peek;
 mod preferences;
+mod shelf;
 mod sidebar;
 #[cfg(test)]
 mod tests;
@@ -63,6 +65,7 @@ struct Files {
     hidden: gtk::CheckButton,
     icons: gtk::Adjustment,
     file_ui: file_actions::FileUi,
+    shelf: RefCell<Option<Rc<shelf::Shelf>>>,
     preferences: Rc<Preferences>,
     thumbnails: Rc<thumbnails::Thumbnails>,
     session_timer: RefCell<Option<glib::SourceId>>,
@@ -106,6 +109,29 @@ impl Tab {
 }
 
 impl Files {
+    fn open_shelf(&self, add_selection: bool) {
+        let Some(parent) = self.file_ui.parent() else {
+            return;
+        };
+        let shelf = self
+            .shelf
+            .borrow_mut()
+            .get_or_insert_with(|| shelf::Shelf::new(&parent))
+            .clone();
+        if add_selection {
+            if let Some(browser) = self.active() {
+                shelf.add(
+                    browser
+                        .selected()
+                        .into_iter()
+                        .map(|item| item.file)
+                        .collect(),
+                );
+            }
+        }
+        shelf.show();
+    }
+
     fn active(&self) -> Option<Rc<Browser>> {
         self.current_tab().map(|(_, tab)| tab.active())
     }
@@ -363,6 +389,13 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
     shell.set_navigation_content(&content);
     let file_ui = file_actions::FileUi::new(&shell.window, &content);
     shell.header.pack_end(file_ui.transfers.button());
+    let open_shelf = tool(
+        "edit-paste-symbolic",
+        "ALPHA Drop (Ctrl+Shift+D)",
+        "files-open-drop",
+    );
+    open_shelf.set_action_name(Some("win.drop-shelf"));
+    shell.header.pack_end(&open_shelf);
     let file_menu = gtk::MenuButton::builder()
         .icon_name("document-new-symbolic")
         .tooltip_text("File actions")
@@ -425,6 +458,7 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
         hidden,
         icons: gtk::Adjustment::new(ICON_SIZES[1], ICON_SIZES[0], ICON_SIZES[3], 16.0, 16.0, 0.0),
         file_ui,
+        shelf: RefCell::new(None),
         preferences: Rc::new(Preferences::new(
             glib::user_config_dir().join("alpha-files"),
         )),
@@ -612,6 +646,9 @@ fn shortcuts(app: &adw::Application, window: &adw::ApplicationWindow, files: &Rc
     };
     action("new-tab", "<Control>t", new_current_tab);
     action("split", "F3", |files| files.toggle_split());
+    action("drop-shelf", "<Control><Shift>d", |files| {
+        files.open_shelf(false)
+    });
     action("switch-pane", "", switch_pane);
     // Pane shortcuts work from either toolbar or view. GTK also uses F6 for focus traversal.
     let pane_shortcut = gtk::EventControllerKey::new();

@@ -48,6 +48,9 @@ TERMINAL
         export ALPHA_FILES_TEST_SERVER
         read -r ALPHA_FILES_TEST_SERVER < "$fixture/server-uri"
     fi
+    if [[ $1 == file_peek_smoke ]]; then
+        /usr/bin/python3 -B tests/preview_fixtures.py "$HOME/Previews"
+    fi
     xvfb-run -a dbus-run-session -- "${CARGO:-cargo}" test --locked "${1:?test}" -- --ignored
 )
 
@@ -57,4 +60,6 @@ else
     run_case file_explorer_smoke
     run_case file_operations_smoke
     run_case file_workspace_smoke
+    run_case file_peek_smoke
+    run_case file_drop_smoke
 fi

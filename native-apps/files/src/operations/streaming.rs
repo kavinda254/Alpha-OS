@@ -266,6 +266,7 @@ fn run_on_context(
         match process(&plan, &destination, kind, policy, control, context) {
             Ok(true) => {
                 report.done += 1;
+                report.transferred.push(plan.item.file.clone());
                 committed.add(plan.amount);
             }
             Ok(false) => {

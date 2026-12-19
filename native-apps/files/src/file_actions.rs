@@ -39,6 +39,8 @@ enum Command {
     Compress,
     Extract,
     CopyOther,
+    Peek,
+    Shelve,
 }
 
 const COMMANDS: &[(Command, &str, &str, &str)] = &[
@@ -99,6 +101,8 @@ const COMMANDS: &[(Command, &str, &str, &str)] = &[
     (Command::Compress, "compress", "Compress…", ""),
     (Command::Extract, "extract", "Extract Archive…", ""),
     (Command::CopyOther, "copy-other", "Copy to Other Pane", ""),
+    (Command::Peek, "peek", "ALPHA Peek", "space"),
+    (Command::Shelve, "shelve", "Add to ALPHA Drop", ""),
 ];
 
 pub fn menu() -> gio::Menu {
@@ -115,6 +119,7 @@ pub fn menu() -> gio::Menu {
 
 pub fn shortcuts(view: &gtk::Widget) {
     let shortcuts = gtk::ShortcutController::new();
+    shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
     for (_, name, _, key) in COMMANDS.iter().filter(|(_, _, _, key)| !key.is_empty()) {
         shortcuts.add_shortcut(gtk::Shortcut::new(
             gtk::ShortcutTrigger::parse_string(key),
@@ -333,6 +338,7 @@ pub fn update(files: &Files) {
             Command::Extract => local && count == 1 && can_change_files,
             Command::Checksum => local && count > 0 && can_change_files,
             Command::CopyOther => local && count > 0 && other_destination(files).is_some(),
+            Command::Peek | Command::Shelve => count > 0,
             Command::Paste | Command::KeepBoth => local && paste,
             Command::Restore => can_restore && can_change_files,
             Command::Delete => (local || trash) && count > 0 && can_change_files,
@@ -461,9 +467,11 @@ fn run(files: &Rc<Files>, command: Command) {
         }
         Command::CopyOther => {
             if let Some(folder) = other_destination(files) {
-                transfer(files, items, folder, Transfer::Copy, Conflict::Ask, None);
+                transfer(files, items, folder, Transfer::Copy, Conflict::Ask, |_| {});
             }
         }
+        Command::Peek => crate::peek::show(&window, items),
+        Command::Shelve => files.open_shelf(true),
         Command::Copy | Command::Cut => {
             let cut = matches!(command, Command::Cut);
             let paths: Vec<_> = items.iter().map(|item| item.file.clone()).collect();
@@ -518,7 +526,7 @@ fn run(files: &Rc<Files>, command: Command) {
                             folder,
                             Transfer::Move,
                             Conflict::Ask,
-                            None,
+                            |_| {},
                         );
                     } else {
                         files.file_ui.message("Enter the destination folder path.");
@@ -600,7 +608,21 @@ fn paste(files: &Rc<Files>, clipboard: &gdk::Clipboard, folder: gio::File, confl
             let clear = saved
                 .cut
                 .then(|| (clipboard.clone(), saved.provider.clone()));
-            transfer(files, saved.items.clone(), folder, kind, conflict, clear);
+            let count = saved.items.len();
+            transfer(
+                files,
+                saved.items.clone(),
+                folder,
+                kind,
+                conflict,
+                move |report| {
+                    if let Some((clipboard, provider)) = clear {
+                        if report.done == count && clipboard.content().as_ref() == Some(&provider) {
+                            let _ = clipboard.set_content(gdk::ContentProvider::NONE);
+                        }
+                    }
+                },
+            );
             return;
         }
     }
@@ -611,7 +633,7 @@ fn paste(files: &Rc<Files>, clipboard: &gdk::Clipboard, folder: gio::File, confl
         if let Some(files) = weak.upgrade() {
             match outcome {
                 Ok((items, kind)) => {
-                    transfer(&files, items, folder, kind, conflict, None);
+                    transfer(&files, items, folder, kind, conflict, |_| {});
                 }
                 Err(error) => files.file_ui.message(&format!("Could not paste. {error}")),
             }
@@ -677,12 +699,42 @@ fn parse_clipboard(text: &str, mime: &str) -> Result<(Vec<Item>, Transfer), Stri
     Ok((items, kind))
 }
 
-pub fn drop_files(files: &Rc<Files>, sources: Vec<gio::File>, folder: gio::File) -> bool {
-    if sources.is_empty() || sources.iter().any(|file| file.path().is_none()) {
-        return false;
+pub fn drop_files(
+    files: &Rc<Files>,
+    sources: crate::browser::DropItems,
+    folder: gio::File,
+) -> bool {
+    match sources {
+        crate::browser::DropItems::Files(sources) => {
+            if sources.is_empty() || sources.iter().any(|file| file.path().is_none()) {
+                return false;
+            }
+            let items = sources.into_iter().map(Item::new).collect();
+            transfer(files, items, folder, Transfer::Copy, Conflict::Ask, |_| {})
+        }
+        crate::browser::DropItems::Shelf(payload) => {
+            let (sources, items): (Vec<_>, Vec<_>) = payload
+                .entries
+                .into_iter()
+                .map(|(id, item)| ((id, item.file.clone()), item))
+                .unzip();
+            let shelf = files.shelf.borrow().as_ref().map(Rc::downgrade);
+            transfer(
+                files,
+                items,
+                folder,
+                payload.kind,
+                Conflict::Ask,
+                move |report| {
+                    if payload.kind == Transfer::Move {
+                        if let Some(shelf) = shelf.and_then(|shelf| shelf.upgrade()) {
+                            shelf.finish_move(&sources, report);
+                        }
+                    }
+                },
+            )
+        }
     }
-    let items = sources.into_iter().map(Item::new).collect();
-    transfer(files, items, folder, Transfer::Copy, Conflict::Ask, None)
 }
 
 fn transfer(
@@ -691,14 +743,13 @@ fn transfer(
     folder: gio::File,
     kind: Transfer,
     conflict: Conflict,
-    clear: Option<(gdk::Clipboard, gdk::ContentProvider)>,
+    finished: impl FnOnce(&Report) + 'static,
 ) -> bool {
     let ui = &files.file_ui;
     if ui.job.borrow().is_some() || ui.closing.get() {
         ui.message("Wait for the current file operation to finish.");
         return false;
     }
-    let count = items.len();
     let weak = Rc::downgrade(files);
     ui.transfers.enqueue(
         Request {
@@ -708,11 +759,7 @@ fn transfer(
             conflict,
         },
         move |report| {
-            if let Some((clipboard, provider)) = clear {
-                if report.done == count && clipboard.content().as_ref() == Some(&provider) {
-                    let _ = clipboard.set_content(gdk::ContentProvider::NONE);
-                }
-            }
+            finished(report);
             if let Some(files) = weak.upgrade() {
                 if files.file_ui.closing.get() {
                     close_if_idle(&files);

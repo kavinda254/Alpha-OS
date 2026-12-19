@@ -21,6 +21,11 @@ The GTK smoke tests also need `gvfs-backends`, Xvfb, D-Bus, Python 3,
 `desktop-file-utils`, and `xdotool`. They use temporary homes, disposable
 file and terminal associations, and a loopback WebDAV server.
 
+PDF previews use `/usr/bin/pdftoppm` from `poppler-utils`. Audio and video
+use GTK’s media backend and installed codecs. On Ubuntu 24.04, install
+`libgtk-4-media-gstreamer` and `gstreamer1.0-plugins-good`. The Peek smoke
+also uses `gir1.2-gstreamer-1.0` to generate a disposable video.
+
 ## Browse
 
 - The sidebar opens Home, Recent, Favorites, the standard XDG folders, and
@@ -83,6 +88,32 @@ pastes, **F2** renames, and **Alt+Enter** opens Properties.
   compressed with gzip, bzip2, xz, or zstd when available. Files extracts
   into a private staging folder and publishes the result only after success.
   It rejects paths outside the output folder, links, and special files.
+
+## ALPHA Peek
+
+Select files in the grid or list and press **Space**. With several files
+selected, use the arrow buttons in the preview to move between them.
+Press **Esc** to close Peek.
+
+Peek displays raster images, the first PDF page, plain text and source code,
+audio and video controls, and ZIP or TAR member listings. Media starts paused.
+Peek reads local files and shows metadata for folders, links, unsupported types,
+and remote locations. It uses read-only decoders, with a 128 KiB text cap and
+32 MiB input cap for image, PDF and archive previews. Archive listings are
+bounded and do not extract entries.
+
+## ALPHA Drop
+
+Open the shelf from the header or press **Ctrl+Shift+D**. Drag local files or
+folders onto it from one or more locations, or use **Add to ALPHA Drop** from
+File Actions. Select one or more shelf entries and drag them into a destination
+folder. The shelf holds up to 256 references for the current session.
+
+**Copy** is the default and leaves the source and shelf entry available.
+Select **Move** to move the selected entries into a folder in ALPHA Files.
+The transfer manager handles conflicts and removes each shelf entry after its
+move succeeds. Use an entry’s remove button to clear the reference from the
+shelf while keeping the file in its source folder.
 
 ## Manage transfers
 

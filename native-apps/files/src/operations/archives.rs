@@ -47,6 +47,8 @@ extern "C" {
     fn archive_entry_pathname(item: *mut EntryRaw) -> *const c_char;
     fn archive_entry_pathname_utf8(item: *mut EntryRaw) -> *const c_char;
     fn archive_entry_filetype(item: *mut EntryRaw) -> libc::mode_t;
+    fn archive_entry_size(item: *mut EntryRaw) -> i64;
+    fn archive_entry_size_is_set(item: *mut EntryRaw) -> c_int;
     fn archive_entry_hardlink(item: *mut EntryRaw) -> *const c_char;
     fn archive_entry_symlink(item: *mut EntryRaw) -> *const c_char;
     fn archive_entry_set_pathname_utf8(item: *mut EntryRaw, path: *const c_char);
@@ -372,6 +374,88 @@ fn safe_path(raw: &[u8]) -> Result<PathBuf, String> {
     Ok(relative)
 }
 
+pub fn contents(file: &fs::File, cancel: &gio::Cancellable) -> Result<String, String> {
+    const ENTRY_LIMIT: usize = 150;
+    const SCAN_LIMIT: u64 = 32 * 1024 * 1024;
+    let _locale = ArchiveLocale::utf8()?;
+    let archive = reader(file, true)?;
+    let mut rows = Vec::new();
+    let mut scanned = 0u64;
+    while rows.len() < ENTRY_LIMIT {
+        check_cancel(cancel)?;
+        let mut entry = ptr::null_mut();
+        let result = unsafe { archive_read_next_header(archive.raw.as_ptr(), &mut entry) };
+        if result == 1 {
+            return Ok(rows.join("\n"));
+        }
+        archive.check(result)?;
+        if entry.is_null() {
+            return Err("The archive contains an invalid header.".into());
+        }
+        let (name, size) = unsafe {
+            let utf8 = archive_entry_pathname_utf8(entry);
+            let path = if utf8.is_null() {
+                archive_entry_pathname(entry)
+            } else {
+                utf8
+            };
+            let name = if path.is_null() {
+                "Unnamed entry".into()
+            } else {
+                CStr::from_ptr(path).to_string_lossy()
+            };
+            let size = (archive_entry_size_is_set(entry) != 0)
+                .then(|| archive_entry_size(entry).max(0) as u64);
+            (name, size)
+        };
+        rows.push(
+            name.chars()
+                .take(400)
+                .map(|character| {
+                    if character.is_control() {
+                        '�'
+                    } else {
+                        character
+                    }
+                })
+                .collect::<String>(),
+        );
+        let Some(size) = size else { break };
+        scanned = scanned.saturating_add(size);
+        if scanned > SCAN_LIMIT {
+            break;
+        }
+    }
+    rows.push("Archive listing limited for preview.".into());
+    Ok(rows.join("\n"))
+}
+
+fn reader(file: &fs::File, built_in_only: bool) -> Result<Archive, String> {
+    let archive = Archive::new(false)?;
+    let raw = archive.raw.as_ptr();
+    unsafe {
+        for configure in [
+            archive_read_support_format_tar as unsafe extern "C" fn(_) -> _,
+            archive_read_support_format_zip,
+        ] {
+            archive.check(configure(raw))?;
+        }
+        for configure in [
+            archive_read_support_filter_gzip as unsafe extern "C" fn(_) -> _,
+            archive_read_support_filter_bzip2,
+            archive_read_support_filter_xz,
+            archive_read_support_filter_zstd,
+        ] {
+            let result = configure(raw);
+            if result < -20 || (built_in_only && result != 0) {
+                return Err(archive.failure());
+            }
+        }
+        archive.check(archive_read_open_fd(raw, file.as_raw_fd(), 64 * 1024))?;
+    }
+    Ok(archive)
+}
+
 pub fn extract(
     item: &Item,
     folder: &gio::File,
@@ -391,25 +475,8 @@ pub fn extract(
         .create(&root)
         .map_err(error)?;
     let _locale = ArchiveLocale::utf8()?;
-    let archive = Archive::new(false)?;
+    let archive = reader(&file, false)?;
     let raw = archive.raw.as_ptr();
-    unsafe {
-        for configure in [
-            archive_read_support_format_tar as unsafe extern "C" fn(_) -> _,
-            archive_read_support_format_zip,
-            archive_read_support_filter_gzip,
-            archive_read_support_filter_bzip2,
-            archive_read_support_filter_xz,
-            archive_read_support_filter_zstd,
-        ] {
-            // Unsupported optional filters may return WARN. They cannot be used by this reader.
-            let result = configure(raw);
-            if result < -20 {
-                return Err(archive.failure());
-            }
-        }
-        archive.check(archive_read_open_fd(raw, file.as_raw_fd(), 64 * 1024))?;
-    }
     let mut buffer = vec![0u8; 256 * 1024];
     loop {
         check_cancel(cancel)?;
