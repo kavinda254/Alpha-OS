@@ -18,14 +18,22 @@ export CARGO_TARGET_DIR="$target"
 "${CARGO:-cargo}" build --locked --release
 desktop-file-validate packaging/org.alpha.Monitor.Native.desktop
 
-stage=$(mktemp -d)
-trap 'rm -rf -- "$stage"' EXIT
-chmod 755 "$stage"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+stage="$work/debian/alpha-monitor"
 install -Dm755 "$target/release/alpha-monitor" "$stage/usr/bin/alpha-monitor"
 install -Dm644 packaging/org.alpha.Monitor.Native.desktop "$stage/usr/share/applications/org.alpha.Monitor.Native.desktop"
 install -Dm644 packaging/org.alpha.Monitor.Native.svg "$stage/usr/share/icons/hicolor/scalable/apps/org.alpha.Monitor.Native.svg"
 install -Dm644 ../COPYRIGHT "$stage/usr/share/doc/alpha-monitor/copyright"
 install -Dm644 README.md "$stage/usr/share/doc/alpha-monitor/README.md"
+
+cat > "$work/debian/control" <<'CONTROL'
+Source: alpha-monitor
+
+Package: alpha-monitor
+Architecture: any
+CONTROL
+dependencies=$(cd "$work" && dpkg-shlibdeps -O debian/alpha-monitor/usr/bin/alpha-monitor)
 
 mkdir -p "$stage/DEBIAN"
 cat > "$stage/DEBIAN/control" <<CONTROL
@@ -35,7 +43,7 @@ Architecture: $architecture
 Maintainer: Kavinda Dananjaya <166293518+kavinda254@users.noreply.github.com>
 Section: admin
 Priority: optional
-Depends: libc6 (>= 2.38), libgcc-s1, libglib2.0-0t64, libcairo2, libcairo-gobject2, libpango-1.0-0, libgdk-pixbuf-2.0-0, libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.4)
+Depends: ${dependencies#shlibs:Depends=}
 Suggests: alpha-native-apps, gnome-system-monitor, gvfs, power-profiles-daemon, udisks2, network-manager
 Description: Native ALPHA OS resource and process monitor
  GTK4 and Libadwaita resource dashboards, process controls, startup and
