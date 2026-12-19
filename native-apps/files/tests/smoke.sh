@@ -62,4 +62,6 @@ else
     run_case file_workspace_smoke
     run_case file_peek_smoke
     run_case file_drop_smoke
+    run_case file_phase12_smoke
+    run_case file_share_expiry
 fi

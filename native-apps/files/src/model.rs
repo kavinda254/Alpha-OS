@@ -6,7 +6,7 @@ use gtk::{gio, glib};
 use crate::locations::folder_label;
 
 pub const ATTRIBUTES: &str =
-    "standard::name,standard::display-name,standard::type,standard::icon,standard::is-hidden,standard::is-symlink,standard::size,standard::target-uri,id::file,time::modified,time::modified-usec";
+    "standard::name,standard::display-name,standard::type,standard::content-type,standard::icon,standard::is-hidden,standard::is-symlink,standard::size,standard::target-uri,id::file,time::modified,time::modified-usec";
 
 pub struct Entry {
     pub file: gio::File,
@@ -14,6 +14,9 @@ pub struct Entry {
     pub search: glib::GString,
     pub sort: glib::FilenameCollationKey,
     pub directory: bool,
+    pub kind: gio::FileType,
+    pub content_type: Option<glib::GString>,
+    pub modified: Option<i64>,
     pub hidden: bool,
     pub icon: gio::Icon,
     pub size: Option<u64>,
@@ -73,6 +76,15 @@ impl Entry {
             sort: glib::FilenameCollationKey::from(&label),
             label,
             directory,
+            kind: if symlink {
+                gio::FileType::SymbolicLink
+            } else {
+                kind
+            },
+            content_type: info.content_type(),
+            modified: info
+                .has_attribute("time::modified")
+                .then(|| info.attribute_uint64("time::modified") as i64),
             hidden,
             icon: info
                 .has_attribute("standard::icon")
@@ -96,6 +108,9 @@ impl Entry {
             sort: glib::FilenameCollationKey::from(&label),
             label,
             directory: true,
+            kind: gio::FileType::Directory,
+            content_type: None,
+            modified: None,
             hidden: false,
             icon: icon(true),
             size: None,

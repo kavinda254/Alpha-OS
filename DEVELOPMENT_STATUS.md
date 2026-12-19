@@ -2,6 +2,37 @@
 
 ## Current phase
 
+Phase 12 adds Smart Search, Duplicate Finder, Storage Analyzer, Integrated
+Terminal, Smart Rename, and Quick Share to
+[standalone ALPHA Files](native-apps/files/README.md).
+
+- Smart Search combines name, type, extension, modification date, and size in
+  the current folder. Smart Rename previews configurable name, extension,
+  and sequence patterns and checks collisions before applying changes.
+- Duplicate Finder groups regular files by size and SHA-256. It asks for
+  confirmation before moving copies to Trash and rechecks both the retained
+  and selected copies. Storage Analyzer charts allocated bytes by entry and
+  reports volume capacity and usage.
+- The GTK4 VTE panel opens one shell in the current local directory with a
+  2,000-line scrollback limit. Quick Share serves one selected file on a
+  private IPv4 subnet after **Start Sharing**. It generates a QR code and
+  expires the link after five minutes or when sharing is stopped. Quick Share
+  uses HTTP on trusted networks and requires `qrencode`.
+- Search filter controls load on demand. Recursive scans run off the GTK
+  thread. Duplicate hashing reuses one buffer, storage retains its twelve
+  largest entries, and sharing streams through one bounded buffer.
+- On Ubuntu 24.04, the locked release build, 16 standalone tests, six
+  standalone GTK smokes, the accelerated link-expiry test, all 32 standard
+  tests, and both repository GTK smoke suites passed. Phase 12 fixtures
+  covered combined filters, rename previews, charts, a real VTE shell in
+  the active folder, and cancellation and confirmation of duplicate Trash
+  operations. A same-host download on the selected private IPv4 interface
+  verified QR rendering, link access, refusal after file changes, and
+  listener closure. Phone scanning, GNOME Wayland, and profiling on a 4 GB
+  target remain open.
+
+## Previous checkpoints
+
 Phase 11 adds ALPHA Peek and ALPHA Drop to
 [standalone ALPHA Files](native-apps/files/README.md). Space opens a read-only
 preview for selected files. Peek displays raster images, the first PDF page,
@@ -20,8 +51,6 @@ clears shelf entries after successful moves.
   moved files with SHA-256, and kept both files when a move conflict was
   skipped. It also verified shelf removal and a copy acknowledgement for an
   ordinary drag offering both copy and move.
-
-## Previous checkpoints
 
 Phase 10 extended [standalone ALPHA Files](native-apps/files/README.md) with
 split panes, session tab restoration, sidebar customization, bookmarks,
@@ -172,8 +201,9 @@ motion.
 
 ## Next task
 
-Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM. Check
-physical USB mount and eject, Windows NTFS access, removable-drive
+Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM. Profile
+large duplicate and storage scans and try Quick Share from a second device
+using its camera and browser. Check physical USB mount and eject, Windows NTFS access, removable-drive
 interruptions, ALPHA Island integration, Peek media playback, and ALPHA Files
 clipboard and Drop drag-and-drop interoperability with the existing file manager.
 Track the other native app checks in the

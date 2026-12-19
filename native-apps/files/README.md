@@ -6,8 +6,10 @@ and the shared ALPHA design system.
 ## Run and test
 
 Use Rust 1.85 or later, GTK 4.12 or later, Libadwaita 1.4 or later, and
-libarchive (`libarchive.so.13`). On Ubuntu 24.04, install `libgtk-4-dev`,
-`libadwaita-1-dev`, and `libarchive13t64`. Run these commands from this directory.
+libarchive (`libarchive.so.13`), and the GTK4 VTE runtime. On Ubuntu 24.04,
+install `libgtk-4-dev`, `libadwaita-1-dev`, `libarchive13t64`, and
+`libvte-2.91-gtk4-0`. Install `qrencode` to use Quick Share. Run these
+commands from this directory.
 
 ```sh
 cargo build --locked
@@ -19,7 +21,9 @@ bash tests/smoke.sh
 Recent, Trash, Network, and server connections use GIO's GVfs backends.
 The GTK smoke tests also need `gvfs-backends`, Xvfb, D-Bus, Python 3,
 `desktop-file-utils`, and `xdotool`. They use temporary homes, disposable
-file and terminal associations, and a loopback WebDAV server.
+file and terminal associations, and a loopback WebDAV server. The Phase 12
+smoke also uses `qrencode` and a private IPv4 interface for a same-host
+download, plus loopback for an accelerated expiry check.
 
 PDF previews use `/usr/bin/pdftoppm` from `poppler-utils`. Audio and video
 use GTK’s media backend and installed codecs. On Ubuntu 24.04, install
@@ -49,9 +53,14 @@ also uses `gir1.2-gstreamer-1.0` to generate a disposable video.
   volumes, and connected servers appear when exposed by the desktop storage
   services. Mount, unmount, and eject actions follow those services' permissions
   and capabilities. Local file operations are available on native mounts.
-- Search filters names in the current location. The view menu switches between
-  grid and list, sets icon size, shows hidden files, and follows the desktop
-  theme or forces light or dark. View options apply to the current session.
+- Search matches names in the current folder. Open **Smart Search filters**
+  beside the search field to combine file type, extension, modification date,
+  and size. Dates are inclusive local calendar days in `YYYY-MM-DD` format.
+  Sizes accept whole numbers in bytes, KiB, MiB, or GiB. Apply the filters or
+  clear them from the same menu. The filters reset when you change folders.
+- The view menu switches between grid and list, sets icon size, shows hidden
+  files, and follows the desktop theme or forces light or dark. View options
+  apply to the current session.
 - Use **Ctrl+T** and **Ctrl+W** for tabs, **Ctrl+L** for the address bar,
   **Ctrl+F** for search, **Ctrl+R** for refresh, **Ctrl+H** for hidden files,
   and **Alt+Left** or **Alt+Right** for history.
@@ -78,9 +87,12 @@ pastes, **F2** renames, and **Alt+Enter** opens Properties.
 - Properties shows file details and supports editing local Unix permission
   bits. Copy Path copies a local path or URI. Open With offers registered
   applications, and Open in Terminal uses an installed desktop terminal.
-- **Shift+F2** batch-renames a selection with a prefix and sequence number,
-  preserving file extensions. The preview shows the first five results.
-  Use **Folder Color and Label** to add a color and label to a location.
+- **Shift+F2** opens **Smart Rename** for the selection. Use `{name}` for
+  the original stem, `{ext}` for the original extension including the dot,
+  and `{number}` for a zero-padded sequence. Double a brace to use it
+  literally. The scrollable preview shows every proposed name. Files
+  checks for collisions before applying the rename.
+- Use **Folder Color and Label** to add a color and label to a location.
 - **Ctrl+Alt+C** calculates SHA-256 for selected local files. Copy Checksums
   puts the digests and filenames on the clipboard.
 - **Compress** creates `.zip` or `.tar.gz` archives from local files and
@@ -88,6 +100,39 @@ pastes, **F2** renames, and **Alt+Enter** opens Properties.
   compressed with gzip, bzip2, xz, or zstd when available. Files extracts
   into a private staging folder and publishes the result only after success.
   It rejects paths outside the output folder, links, and special files.
+
+## Analyze storage and duplicates
+
+Open **Storage Analyzer** from File Actions to see volume capacity and a bar
+chart of allocated disk space for the current folder's largest entries.
+The chart combines smaller entries under Other and counts hard-linked
+file data once.
+
+**Duplicate Finder** scans the current local folder recursively. It hashes
+only files with matching sizes, using SHA-256. Choose a group, select copies
+to remove, and confirm **Move to Trash**. Keep at least one matching file
+unselected. Files rechecks both the retained and selected copies before
+moving anything. Scans report skipped entries, stay on the current
+filesystem, and avoid following symbolic links. Close a scan window to cancel.
+Duplicate Finder can scan up to 100,000 distinct regular files at a time.
+
+## Integrated Terminal
+
+Choose **Integrated Terminal** from File Actions to open a native GTK4 VTE
+panel below the browser in the active pane's current local directory. The
+panel starts one shell and keeps up to 2,000 lines of scrollback. Close it
+and reopen it to start a shell in another directory.
+[VTE spawn API](https://gnome.pages.gitlab.gnome.org/vte/gtk4/method.Terminal.spawn_async.html)
+
+## Quick Share
+
+Select one local regular file and choose **Quick Share**. Choose the network
+interface and select **Start Sharing** to make the file available. Copy the
+link or scan the QR code from a device on the same private IPv4 subnet.
+The link uses unencrypted HTTP and grants access to anyone on that subnet
+who has it. Use it on a trusted local network. **Stop Sharing** closes the
+listener. Links also expire after five minutes, including during a download.
+
 
 ## ALPHA Peek
 

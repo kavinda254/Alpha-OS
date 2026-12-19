@@ -7,20 +7,21 @@ use super::*;
 use model::Entry;
 use operations::{Conflict, Item, Transfer};
 
-fn find<W: IsA<gtk::Widget>>(root: &gtk::Widget, name: &str) -> W {
-    fn find_widget(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
-        if root.widget_name() == name {
-            return Some(root.clone());
-        }
-        let mut child = root.first_child();
-        while let Some(widget) = child {
-            if let Some(found) = find_widget(&widget, name) {
-                return Some(found);
-            }
-            child = widget.next_sibling();
-        }
-        None
+fn find_widget(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    if root.widget_name() == name {
+        return Some(root.clone());
     }
+    let mut child = root.first_child();
+    while let Some(widget) = child {
+        if let Some(found) = find_widget(&widget, name) {
+            return Some(found);
+        }
+        child = widget.next_sibling();
+    }
+    None
+}
+
+fn find<W: IsA<gtk::Widget>>(root: &gtk::Widget, name: &str) -> W {
     find_widget(root, name)
         .unwrap_or_else(|| panic!("missing {name}"))
         .downcast::<W>()
@@ -1098,12 +1099,16 @@ fn file_workspace_smoke() {
     select(&left, &left_path.join("second.txt"), false);
     key("shift+F2");
     let dialog: adw::MessageDialog = operation_dialog("files-batch-rename");
-    find::<gtk::Entry>(dialog.upcast_ref(), "files-batch-prefix").set_text("Note-");
-    assert!(
-        find::<gtk::Label>(dialog.upcast_ref(), "files-batch-preview")
-            .text()
-            .contains("Note-002.txt")
-    );
+    find::<gtk::Entry>(dialog.upcast_ref(), "files-rename-pattern").set_text("Note-{number}{ext}");
+    let preview = find::<gtk::ListView>(dialog.upcast_ref(), "files-batch-preview");
+    let names = preview
+        .model()
+        .and_downcast::<gtk::NoSelection>()
+        .unwrap()
+        .model()
+        .and_downcast::<gtk::StringList>()
+        .unwrap();
+    assert!(names.string(1).unwrap().contains("Note-002.txt"));
     respond(&dialog, "rename");
     let renamed = left_path.join("Note-001.txt");
     select(&left, &renamed, true);
@@ -2051,15 +2056,21 @@ fn batch_rename_preflights_conflicts_and_preserves_extensions() {
         Item::new(gio::File::for_path(&first)),
         Item::new(gio::File::for_path(&second)),
     ];
-    let names = operations::numbered_names(&items, "ගොනුව-", items.len()).unwrap();
+    let names = operations::patterned_names(&items, "ගොනුව-{number}{ext}").unwrap();
     assert_eq!(names, ["ගොනුව-001.txt", "ගොනුව-002.png"]);
-    assert!(operations::numbered_names(&items, "../escape", items.len()).is_err());
+    assert!(operations::patterned_names(&items, "../escape").is_err());
+    assert!(operations::patterned_names(&items, "same-target").is_err());
+    assert!(operations::patterned_names(&items, "{unknown}").is_err());
+    assert_eq!(
+        operations::patterned_names(&items, "{{{name}}}{ext}").unwrap(),
+        ["{first}.txt", "{second}.png"]
+    );
     let raw = Item::new(gio::File::for_path(
         tree.0
             .join(std::ffi::OsString::from_vec(b"raw.\xff".to_vec())),
     ));
     assert_eq!(
-        operations::numbered_names(&[raw], "item-", 1).unwrap()[0].as_encoded_bytes(),
+        operations::patterned_names(&[raw], "item-{number}{ext}").unwrap()[0].as_encoded_bytes(),
         b"item-001.\xff"
     );
     let conflict = tree.0.join(&names[1]);
@@ -2074,4 +2085,249 @@ fn batch_rename_preflights_conflicts_and_preserves_extensions() {
     let renamed = Item::new(gio::File::for_path(conflict));
     assert_eq!(operations::checksum(&renamed, &cancel).unwrap(), expected);
     assert!(!first.exists() && !second.exists());
+}
+
+#[test]
+fn duplicate_trash_preserves_files_when_the_keeper_changes() {
+    let tree = Tree::new();
+    let keep = tree.0.join("keep");
+    let copy = tree.0.join("copy");
+    let different = tree.0.join("different");
+    fs::write(&keep, "same").unwrap();
+    fs::write(&copy, "same").unwrap();
+    fs::write(&different, "diff").unwrap();
+    let folder = gio::File::for_path(&tree.0);
+    let cancel = gio::Cancellable::new();
+    let mut result = crate::scans::duplicates(&folder, &cancel).unwrap();
+    assert_eq!(result.groups.len(), 1);
+    let mut group = result.groups.pop().unwrap();
+    assert_eq!(group.len(), 2);
+    let keeper = group.pop().unwrap();
+    assert_eq!(keeper.path, keep);
+    fs::write(&keep, "edit").unwrap();
+    let report = crate::scans::trash_copies(keeper, group, &cancel);
+    assert_eq!(report.failed, 1);
+    assert_eq!(report.done, 0);
+    assert_eq!(fs::read_to_string(copy).unwrap(), "same");
+}
+
+#[test]
+#[ignore = "requires the disposable GTK, VTE and network session in tests/smoke.sh"]
+fn file_phase12_smoke() {
+    let fixture = std::path::PathBuf::from(std::env::var_os("ALPHA_FILES_TEST_ROOT").unwrap());
+    let home = glib::home_dir();
+    assert_eq!(home, fixture.join("home"));
+    let folder = home.join("Phase 12");
+    let nested = folder.join("Nested");
+    fs::create_dir_all(&nested).unwrap();
+    let first = folder.join("first.txt");
+    let copy = nested.join("copy.txt");
+    let different = folder.join("different.txt");
+    let other = folder.join("first.bin");
+    for (path, data) in [
+        (&first, b"duplicate".as_slice()),
+        (&copy, b"duplicate"),
+        (&different, b"different"),
+        (&other, b"binary content"),
+    ] {
+        fs::write(path, data).unwrap();
+    }
+    std::os::unix::fs::symlink(&first, nested.join("link.txt")).unwrap();
+    fs::hard_link(&first, nested.join("hardlink.txt")).unwrap();
+
+    adw::init().unwrap();
+    initialize();
+    let app = adw::Application::new(None, gio::ApplicationFlags::NON_UNIQUE);
+    app.register(gio::Cancellable::NONE).unwrap();
+    let (window, files) = build(&app);
+    window.present();
+    let browser = files.active().unwrap();
+    browser.visit(Location::Folder(gio::File::for_path(&folder)));
+    until("fixture folder loaded", || browser.selection.n_items() == 4);
+
+    let page = browser.root.upcast_ref();
+    let filters = find::<gtk::MenuButton>(page, "files-search-filters");
+    filters.popup();
+    let popover = filters.popover().unwrap();
+    let filter_root = popover.upcast_ref();
+    browser.search.set_text("FIRST");
+    find::<gtk::DropDown>(filter_root, "files-search-type").set_selected(2);
+    find::<gtk::Entry>(filter_root, "files-search-extension").set_text(".TXT");
+    find::<gtk::Entry>(filter_root, "files-search-since").set_text("2000-01-01");
+    find::<gtk::Entry>(filter_root, "files-search-before").set_text("2099-12-31");
+    find::<gtk::Entry>(filter_root, "files-search-minimum").set_text("9 B");
+    find::<gtk::Entry>(filter_root, "files-search-maximum").set_text("10 B");
+    click(filter_root, "files-search-apply");
+    assert_eq!(items(&browser)[0].path().as_deref(), Some(first.as_path()));
+    assert_eq!(browser.selection.n_items(), 1);
+    browser.visit(Location::Folder(gio::File::for_path(&nested)));
+    until("filters reset for the next folder", || {
+        browser.selection.n_items() == 3
+    });
+    browser.visit(Location::Folder(gio::File::for_path(&folder)));
+    until("returned to fixture folder", || {
+        browser.selection.n_items() == 4
+    });
+
+    let action = |name: &str| {
+        let action = window.lookup_action(name).unwrap();
+        until(name, || action.is_enabled());
+        action.activate(None);
+    };
+    let vte_output = fixture.join("vte-directory");
+    action("file-integrated-terminal");
+    let terminal = find::<gtk::Widget>(window.upcast_ref(), "files-vte-terminal");
+    assert_eq!(terminal.type_().name(), "VteTerminal");
+    until("VTE shell attached to a PTY", || {
+        terminal.is_mapped() && terminal.property::<Option<glib::Object>>("pty").is_some()
+    });
+    assert!(terminal.grab_focus());
+    let xid = x11_window("ALPHA Files");
+    let xdo = |arguments: &[&str]| {
+        assert!(std::process::Command::new("xdotool")
+            .args(arguments)
+            .status()
+            .unwrap()
+            .success());
+    };
+    xdo(&["windowfocus", "--sync", &xid]);
+    xdo(&["type", &format!("pwd -P > '{}'", vte_output.display())]);
+    xdo(&["key", "Return"]);
+    until("VTE shell started in folder", || {
+        fs::read_to_string(&vte_output).is_ok_and(|line| line.trim() == folder.to_str().unwrap())
+    });
+    drop(terminal);
+    xdo(&["key", "ctrl+d"]);
+    until("shell receives Ctrl+D and closes", || {
+        !files.file_ui.terminal.is_open()
+    });
+
+    action("file-storage");
+    let storage: adw::Window = operation_dialog("files-storage");
+    until("storage chart drawn", || {
+        find_widget(storage.upcast_ref(), "files-storage-total").is_some()
+    });
+    let total = find::<gtk::Label>(storage.upcast_ref(), "files-storage-total");
+    assert_ne!(total.text(), "Folder disk usage · 0 bytes");
+    storage.close();
+
+    action("file-duplicates");
+    let dialog: adw::Window = operation_dialog("files-duplicates");
+    let duplicates = dialog.upcast_ref::<gtk::Widget>();
+    until("duplicate group rendered", || {
+        label_bounds(duplicates, duplicates, "Group 1 · 2 files · 9 bytes each").is_some()
+    });
+    let list = find::<gtk::ListView>(duplicates, "files-duplicate-list");
+    let selection = list.model().unwrap();
+    assert_eq!(selection.n_items(), 2);
+    let paths = selection
+        .iter::<glib::Object>()
+        .map(|entry| {
+            entry
+                .unwrap()
+                .downcast::<gtk::StringObject>()
+                .unwrap()
+                .string()
+        })
+        .collect::<Vec<_>>();
+    assert!(!paths
+        .iter()
+        .any(|path| path.as_str() == different.to_str().unwrap()));
+    let removable = paths
+        .iter()
+        .position(|path| path.as_str() == copy.to_str().unwrap())
+        .unwrap();
+    selection.select_item(removable as u32, true);
+    click(duplicates, "files-trash-duplicates");
+    let confirm: adw::MessageDialog = operation_dialog("files-confirm-duplicates");
+    respond(&confirm, "cancel");
+    assert!(copy.exists());
+    click(duplicates, "files-trash-duplicates");
+    let confirm: adw::MessageDialog = operation_dialog("files-confirm-duplicates");
+    respond(&confirm, "trash");
+    until("confirmed duplicate goes to Trash", || {
+        !files.file_ui.busy() && !copy.exists()
+    });
+    assert!(first.exists() && different.exists());
+
+    let mut position = None;
+    until("folder refreshes after Trash operation", || {
+        position = items(&browser)
+            .iter()
+            .position(|file| file.path().as_deref() == Some(&first));
+        position.is_some()
+    });
+    browser
+        .selection
+        .select_item(position.unwrap() as u32, true);
+    action("file-quick-share");
+    let share: adw::MessageDialog = operation_dialog("files-quick-share");
+    let view = share.upcast_ref();
+    let link = find::<gtk::Entry>(view, "files-share-link");
+    assert!(!WidgetExt::is_visible(&link));
+    let network = find::<gtk::DropDown>(view, "files-share-network");
+    let interfaces = network.model().and_downcast::<gtk::StringList>().unwrap();
+    if interfaces.n_items() > 1 {
+        assert!(!find::<gtk::Button>(view, "files-share-start").is_sensitive());
+    }
+    let network_index = (0..interfaces.n_items())
+        .find(|index| {
+            interfaces.string(*index).is_some_and(|interface| {
+                interface.starts_with("eth")
+                    || interface.starts_with("en")
+                    || interface.starts_with("wl")
+            })
+        })
+        .unwrap_or(0);
+    network.set_selected(network_index);
+    click(view, "files-share-start");
+    until("Quick Share generates a link and QR", || {
+        WidgetExt::is_visible(&link)
+            && find::<gtk::Picture>(view, "files-share-qr")
+                .paintable()
+                .is_some()
+    });
+    let url = link.text().to_string();
+    let (host, route) = url.trim_start_matches("http://").split_once('/').unwrap();
+    let (ip, port) = host.split_once(':').unwrap();
+    let address = gio::InetAddress::from_string(ip).unwrap();
+    let local = gio::InetSocketAddress::new(&address, 0);
+    let remote = gio::InetSocketAddress::new(&address, port.parse().unwrap());
+    let client = gio::SocketClient::new();
+    client.set_enable_proxy(false);
+    client.set_timeout(4);
+    // A multihomed test host can otherwise choose a source on a different subnet.
+    client.set_local_address(Some(&local));
+    let download = |route: &str| {
+        let connection =
+            SocketClientExt::connect(&client, &remote, gio::Cancellable::NONE).unwrap();
+        let request = format!("GET /{route} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        let (length, error) = connection
+            .output_stream()
+            .write_all(request.as_bytes(), gio::Cancellable::NONE)
+            .unwrap();
+        assert_eq!(length, request.len());
+        assert!(error.is_none());
+        let input = connection.input_stream();
+        let mut response = Vec::new();
+        let mut buffer = [0; 1024];
+        loop {
+            let length = input.read(&mut buffer, gio::Cancellable::NONE).unwrap();
+            if length == 0 {
+                break;
+            }
+            response.extend_from_slice(&buffer[..length]);
+        }
+        String::from_utf8(response).unwrap()
+    };
+    assert!(download("unshared.txt").starts_with("HTTP/1.1 404"));
+    assert!(download(route).ends_with("\r\n\r\nduplicate"));
+    fs::write(&first, "edited").unwrap();
+    assert!(download(route).starts_with("HTTP/1.1 410"));
+    respond(&share, "close");
+    until("Share closes its listener", || {
+        std::net::TcpStream::connect(host).is_err()
+    });
+
+    window.close();
 }

@@ -5,8 +5,13 @@ mod model;
 mod operations;
 mod peek;
 mod preferences;
+mod scan_ui;
+mod scans;
+mod search;
+mod share;
 mod shelf;
 mod sidebar;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod thumbnails;
@@ -593,7 +598,7 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
         };
         ui::set_theme(&theme.display(), scheme);
     });
-    shortcuts(app, &shell.window, &files);
+    shortcuts(&shell.window, &files);
     file_actions::bind(&shell.window, &files);
     let (session, selected) = files.preferences.session();
     if session.is_empty() {
@@ -630,7 +635,9 @@ fn choice(parent: &gtk::Box, title: &str, name: &str, values: &[&str]) -> gtk::D
     choice
 }
 
-fn shortcuts(app: &adw::Application, window: &adw::ApplicationWindow, files: &Rc<Files>) {
+fn shortcuts(window: &adw::ApplicationWindow, files: &Rc<Files>) {
+    let keys = gtk::ShortcutController::new();
+    keys.set_scope(gtk::ShortcutScope::Global);
     let action = |name: &str, key: &str, callback: fn(&Rc<Files>)| {
         let weak = Rc::downgrade(files);
         let action = gio::SimpleAction::new(name, None);
@@ -640,8 +647,20 @@ fn shortcuts(app: &adw::Application, window: &adw::ApplicationWindow, files: &Rc
             }
         });
         window.add_action(&action);
-        if !key.is_empty() {
-            app.set_accels_for_action(&format!("win.{name}"), &[key]);
+        if let Some(trigger) = gtk::ShortcutTrigger::parse_string(key) {
+            let weak = window.downgrade();
+            let name = format!("win.{name}");
+            let shortcut = gtk::CallbackAction::new(move |widget, _| {
+                if weak
+                    .upgrade()
+                    .is_some_and(|window| !terminal::has_focus(&window))
+                    && WidgetExt::activate_action(widget, &name, None).is_ok()
+                {
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
+            keys.add_shortcut(gtk::Shortcut::new(Some(trigger), Some(shortcut)));
         }
     };
     action("new-tab", "<Control>t", new_current_tab);
@@ -655,7 +674,11 @@ fn shortcuts(app: &adw::Application, window: &adw::ApplicationWindow, files: &Rc
     pane_shortcut.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = window.downgrade();
     pane_shortcut.connect_key_pressed(move |_, key, _, state| {
-        if state.intersects(gtk::accelerator_get_default_mod_mask()) {
+        if state.intersects(gtk::accelerator_get_default_mod_mask())
+            || weak
+                .upgrade()
+                .is_some_and(|window| terminal::has_focus(&window))
+        {
             return glib::Propagation::Proceed;
         }
         let name = match key {
@@ -709,6 +732,7 @@ fn shortcuts(app: &adw::Application, window: &adw::ApplicationWindow, files: &Rc
             browser.step(1);
         }
     });
+    window.add_controller(keys);
 }
 
 fn switch_pane(files: &Rc<Files>) {

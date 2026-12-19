@@ -32,6 +32,8 @@ pub struct Browser {
     filtered: gtk::FilterListModel,
     filter: gtk::CustomFilter,
     hidden: Rc<Cell<bool>>,
+    criteria: Rc<RefCell<crate::search::Criteria>>,
+    search_options: gtk::MenuButton,
     views: gtk::Stack,
     path: gtk::Stack,
     crumbs: gtk::Box,
@@ -99,19 +101,32 @@ impl Browser {
 
         let search = alpha_design::search_field("Search this folder");
         search.set_widget_name("files-search");
-        search.set_margin_start(12);
-        search.set_margin_end(12);
-        search.set_margin_bottom(8);
-        root.append(&search);
+        search.set_hexpand(true);
+        let search_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        search_row.set_margin_start(12);
+        search_row.set_margin_end(12);
+        search_row.set_margin_bottom(8);
+        search_row.append(&search);
+        let search_options = gtk::MenuButton::builder()
+            .icon_name("view-filter-symbolic")
+            .tooltip_text("Smart Search filters")
+            .build();
+        search_options.set_widget_name("files-search-filters");
+        search_row.append(&search_options);
+        root.append(&search_row);
 
         let entries = gio::ListStore::new::<glib::BoxedAnyObject>();
         let hidden = Rc::new(Cell::new(false));
         let query = Rc::new(RefCell::new(glib::GString::from("")));
+        let criteria = Rc::new(RefCell::new(crate::search::Criteria::default()));
         let filter = {
-            let (hidden, query) = (Rc::clone(&hidden), Rc::clone(&query));
+            let (hidden, query, criteria) =
+                (Rc::clone(&hidden), Rc::clone(&query), Rc::clone(&criteria));
             gtk::CustomFilter::new(move |object| {
                 let entry = entry(object);
-                (hidden.get() || !entry.hidden) && entry.search.contains(query.borrow().as_str())
+                (hidden.get() || !entry.hidden)
+                    && entry.search.contains(query.borrow().as_str())
+                    && criteria.borrow().matches(&entry)
             })
         };
         let filtered = gtk::FilterListModel::new(Some(entries.clone()), Some(filter.clone()));
@@ -184,6 +199,8 @@ impl Browser {
             filtered,
             filter,
             hidden,
+            criteria,
+            search_options,
             views,
             path,
             crumbs,
@@ -198,6 +215,17 @@ impl Browser {
             error: RefCell::new(None),
             context_menu,
             restore_selection: RefCell::new(HashSet::new()),
+        });
+        let weak = Rc::downgrade(&browser);
+        browser.search_options.set_create_popup_func(move |button| {
+            if button.popover().is_none() {
+                let weak = weak.clone();
+                crate::search::bind(button, move |criteria| {
+                    if let Some(browser) = weak.upgrade() {
+                        browser.set_criteria(criteria);
+                    }
+                });
+            }
         });
         for view in [list.upcast_ref::<gtk::Widget>(), grid.upcast_ref()] {
             file_actions::shortcuts(view);
@@ -296,18 +324,47 @@ impl Browser {
         selected(&self.selection)
     }
 
+    pub fn has_selected_regular_file(&self) -> bool {
+        let selected = self.selection.selection();
+        selected.size() == 1
+            && self
+                .selection
+                .item(selected.minimum())
+                .is_some_and(|object| entry(&object).kind == gio::FileType::Regular)
+    }
+
     pub fn visit(self: &Rc<Self>, location: Location) {
         if self.location() != location {
             self.history.borrow_mut().visit(location);
-            self.search.set_text("");
+            self.reset_search();
         }
         self.retry();
     }
 
     pub fn step(self: &Rc<Self>, offset: isize) {
         if self.history.borrow_mut().step(offset) {
-            self.search.set_text("");
+            self.reset_search();
             self.retry();
+        }
+    }
+
+    fn set_criteria(&self, criteria: crate::search::Criteria) {
+        if criteria.is_active() {
+            self.search_options.add_css_class("suggested-action");
+        } else {
+            self.search_options.remove_css_class("suggested-action");
+        }
+        self.criteria.replace(criteria);
+        self.filter.changed(gtk::FilterChange::Different);
+        self.update_status();
+    }
+
+    fn reset_search(&self) {
+        self.search.set_text("");
+        if let Some(popover) = self.search_options.popover() {
+            popover.popdown();
+            self.search_options.set_popover(None::<&gtk::Popover>);
+            self.set_criteria(crate::search::Criteria::default());
         }
     }
 
@@ -569,7 +626,9 @@ impl Browser {
             error.clone()
         } else if self.spinner.is_spinning() && count == 0 {
             "Loading…".into()
-        } else if count == 0 && !self.search.text().is_empty() {
+        } else if count == 0
+            && (!self.search.text().is_empty() || self.criteria.borrow().is_active())
+        {
             "No matching items".into()
         } else if count == 0 && self.location() == Location::Favorites {
             "No favorite folders yet".into()

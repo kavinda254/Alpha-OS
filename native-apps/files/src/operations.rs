@@ -119,19 +119,73 @@ pub fn transfer(
     streaming::run(items, destination, kind, conflict, &control)
 }
 
-pub fn numbered_names(items: &[Item], prefix: &str, limit: usize) -> Result<Vec<OsString>, String> {
-    filename(prefix)?;
+pub fn patterned_names(items: &[Item], pattern: &str) -> Result<Vec<OsString>, String> {
+    enum Part<'a> {
+        Literal(&'a str),
+        Stem,
+        Extension,
+        Number,
+    }
+
+    let mut parts = Vec::new();
+    let mut rest = pattern;
+    while let Some(index) = rest.find(['{', '}']) {
+        let (literal, token) = rest.split_at(index);
+        parts.push(Part::Literal(literal));
+        if token.starts_with("{{") || token.starts_with("}}") {
+            parts.push(Part::Literal(&token[..1]));
+            rest = &token[2..];
+            continue;
+        }
+        if token.starts_with('}') {
+            return Err("Use matching braces around pattern fields.".into());
+        }
+        let (field, tail) = token[1..]
+            .split_once('}')
+            .ok_or("Close each pattern field with a brace.")?;
+        parts.push(match field {
+            "name" => Part::Stem,
+            "ext" => Part::Extension,
+            "number" => Part::Number,
+            _ => return Err(format!("Unknown pattern field: {{{field}}}")),
+        });
+        rest = tail;
+    }
+    parts.push(Part::Literal(rest));
+
     let digits = items.len().to_string().len().max(3);
+    let mut targets = HashSet::new();
     items
         .iter()
-        .take(limit)
         .enumerate()
-        .map(|(i, item)| {
-            let name = item.file.basename().ok_or("An item has no filename.")?;
-            let mut target = OsString::from(format!("{prefix}{:0digits$}", i + 1));
-            if let Some(extension) = name.extension().filter(|_| !item.directory) {
-                target.push(".");
-                target.push(extension);
+        .map(|(index, item)| {
+            let source = item
+                .file
+                .path()
+                .ok_or("Smart Rename requires local files.")?;
+            let basename = source.file_name().ok_or("An item has no filename.")?;
+            let number = format!("{:0digits$}", index + 1);
+            let mut target = OsString::new();
+            for part in &parts {
+                match part {
+                    Part::Literal(text) => target.push(text),
+                    Part::Stem => target.push(if item.directory {
+                        basename
+                    } else {
+                        source.file_stem().unwrap_or(basename)
+                    }),
+                    Part::Extension => {
+                        if let Some(extension) = source.extension().filter(|_| !item.directory) {
+                            target.push(".");
+                            target.push(extension);
+                        }
+                    }
+                    Part::Number => target.push(&number),
+                }
+            }
+            checked_filename(&target)?;
+            if !targets.insert(source.with_file_name(&target)) {
+                return Err("Two items would have the same name.".into());
             }
             Ok(target)
         })
@@ -182,7 +236,6 @@ pub fn batch_rename(
 }
 
 pub fn checksum(item: &Item, cancel: &gio::Cancellable) -> Result<String, String> {
-    use std::io::Read;
     item.check(cancel)?;
     let path = local_item(&item.file)?;
     let mut file = fs::OpenOptions::new()
@@ -190,16 +243,24 @@ pub fn checksum(item: &Item, cancel: &gio::Cancellable) -> Result<String, String
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
         .map_err(error)?;
+    checksum_file(&mut file, &mut vec![0; 256 * 1024], cancel)
+}
+
+pub(crate) fn checksum_file(
+    file: &mut fs::File,
+    buffer: &mut [u8],
+    cancel: &gio::Cancellable,
+) -> Result<String, String> {
+    use std::io::Read;
     let original = file.metadata().map_err(error)?;
     if !original.is_file() {
         return Err("Choose a regular file.".into());
     }
     let mut digest =
         glib::Checksum::new(glib::ChecksumType::Sha256).ok_or("SHA-256 is unavailable.")?;
-    let mut buffer = vec![0; 256 * 1024];
     loop {
         check_cancel(cancel)?;
-        let count = file.read(&mut buffer).map_err(error)?;
+        let count = file.read(buffer).map_err(error)?;
         if count == 0 {
             break;
         }

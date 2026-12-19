@@ -41,6 +41,10 @@ enum Command {
     CopyOther,
     Peek,
     Shelve,
+    IntegratedTerminal,
+    Duplicates,
+    Storage,
+    QuickShare,
 }
 
 const COMMANDS: &[(Command, &str, &str, &str)] = &[
@@ -83,7 +87,7 @@ const COMMANDS: &[(Command, &str, &str, &str)] = &[
     (
         Command::BatchRename,
         "batch-rename",
-        "Batch Rename…",
+        "Smart Rename…",
         "<Shift>F2",
     ),
     (
@@ -103,6 +107,15 @@ const COMMANDS: &[(Command, &str, &str, &str)] = &[
     (Command::CopyOther, "copy-other", "Copy to Other Pane", ""),
     (Command::Peek, "peek", "ALPHA Peek", "space"),
     (Command::Shelve, "shelve", "Add to ALPHA Drop", ""),
+    (
+        Command::IntegratedTerminal,
+        "integrated-terminal",
+        "Integrated Terminal",
+        "",
+    ),
+    (Command::Duplicates, "duplicates", "Duplicate Finder…", ""),
+    (Command::Storage, "storage", "Storage Analyzer…", ""),
+    (Command::QuickShare, "quick-share", "Quick Share…", ""),
 ];
 
 pub fn menu() -> gio::Menu {
@@ -145,6 +158,7 @@ pub struct FileUi {
     closing: Cell<bool>,
     clipboard: RefCell<Option<ClipboardItems>>,
     pub transfers: Rc<Manager>,
+    pub(crate) terminal: crate::terminal::Panel,
 }
 
 impl FileUi {
@@ -175,6 +189,7 @@ impl FileUi {
             closing: Cell::new(false),
             clipboard: RefCell::new(None),
             transfers: Manager::new(),
+            terminal: crate::terminal::Panel::new(content),
         }
     }
 
@@ -319,12 +334,21 @@ pub fn update(files: &Files) {
         let enabled = match command {
             Command::NewFolder | Command::NewFile => local && can_change_files,
             Command::Terminal => local,
+            Command::IntegratedTerminal => local || files.file_ui.terminal.is_open(),
+            Command::Duplicates | Command::Storage => local,
+            Command::QuickShare => {
+                local
+                    && count == 1
+                    && browser
+                        .as_ref()
+                        .is_some_and(|view| view.has_selected_regular_file())
+            }
             Command::Cut | Command::Move => local && count > 0,
             Command::Trash => local && count > 0 && can_change_files,
             Command::Copy => count > 0 && !trash,
             Command::Path => count > 0,
             Command::Rename => local && count > 0 && can_change_files,
-            Command::BatchRename => local && count > 1 && can_change_files,
+            Command::BatchRename => local && count > 0 && can_change_files,
             Command::FolderLabel => {
                 count == 1
                     && browser.as_ref().is_some_and(|browser| {
@@ -575,6 +599,32 @@ fn run(files: &Rc<Files>, command: Command) {
                 });
             }
         }
+        Command::IntegratedTerminal => {
+            let path = destination.and_then(|folder| folder.path());
+            if let Err(error) = files
+                .file_ui
+                .terminal
+                .toggle(path.as_deref(), browser.search.upcast_ref())
+            {
+                files.file_ui.message(&error);
+            }
+            update(files);
+        }
+        Command::Duplicates => {
+            if let Some(folder) = destination {
+                crate::scan_ui::duplicates(files, folder);
+            }
+        }
+        Command::Storage => {
+            if let Some(folder) = destination {
+                crate::scan_ui::storage(files, folder);
+            }
+        }
+        Command::QuickShare => {
+            if let [item] = items.as_slice() {
+                crate::share::open(&window, item.clone());
+            }
+        }
         Command::SelectAll => {
             browser.selection.select_all();
         }
@@ -811,7 +861,7 @@ fn one(
     );
 }
 
-fn start(
+pub(crate) fn start(
     files: &Rc<Files>,
     label: &str,
     work: impl FnOnce(&gio::Cancellable) -> Report + Send + 'static,
@@ -886,39 +936,41 @@ fn batch_rename(files: &Rc<Files>, items: Vec<Item>) {
     };
     let dialog = adw::MessageDialog::new(
         Some(&window),
-        Some("Batch rename"),
-        Some("Rename with a prefix and a sequence number."),
+        Some("Smart Rename"),
+        Some("Use {name} for the original stem, {ext} for the extension with its dot, and {number} for the sequence."),
     );
     dialog.set_widget_name("files-batch-rename");
     let field = gtk::Entry::builder()
-        .text("File-")
-        .placeholder_text("Prefix")
+        .text("File-{number}{ext}")
+        .placeholder_text("Filename pattern")
         .activates_default(true)
+        .max_length(255)
         .build();
-    field.set_widget_name("files-batch-prefix");
-    field.update_property(&[gtk::accessible::Property::Label("Name prefix")]);
-    let preview = gtk::Label::builder()
-        .xalign(0.0)
-        .wrap(true)
-        .wrap_mode(gtk::pango::WrapMode::WordChar)
-        .build();
+    field.set_widget_name("files-rename-pattern");
+    field.update_property(&[gtk::accessible::Property::Label("Filename pattern")]);
+    let rows = gtk::StringList::new(&[]);
+    let preview = crate::scan_ui::text_list(gtk::NoSelection::new(Some(rows.clone())));
     preview.set_widget_name("files-batch-preview");
+    let error = gtk::Label::builder().wrap(true).xalign(0.0).build();
+    error.add_css_class("error");
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.append(&field);
-    content.append(&preview);
+    content.append(&error);
+    content.append(&crate::scan_ui::scrolled(&preview));
     dialog.set_extra_child(Some(&content));
     dialog.add_responses(&[("cancel", "Cancel"), ("rename", "Rename")]);
     dialog.set_close_response("cancel");
     dialog.set_default_response(Some("rename"));
     let weak = dialog.downgrade();
+    let items = Rc::new(items);
     let preview_items = items.clone();
     let update_preview = move |field: &gtk::Entry| {
         let Some(dialog) = weak.upgrade() else { return };
-        let names = ops::numbered_names(&preview_items, &field.text(), 5);
+        let names = ops::patterned_names(&preview_items, &field.text());
         dialog.set_response_enabled("rename", names.is_ok());
         match names {
             Ok(names) => {
-                let mut lines: Vec<_> = preview_items
+                let lines: Vec<_> = preview_items
                     .iter()
                     .zip(&names)
                     .map(|(item, target)| {
@@ -929,12 +981,14 @@ fn batch_rename(files: &Rc<Files>, items: Vec<Item>) {
                         )
                     })
                     .collect();
-                if preview_items.len() > lines.len() {
-                    lines.push(format!("And {} more", preview_items.len() - lines.len()));
-                }
-                preview.set_label(&lines.join("\n"));
+                let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+                rows.splice(0, rows.n_items(), &lines);
+                error.set_label("");
             }
-            Err(error) => preview.set_label(&error),
+            Err(message) => {
+                rows.splice(0, rows.n_items(), &[]);
+                error.set_label(&message);
+            }
         }
     };
     update_preview(&field);
@@ -942,10 +996,10 @@ fn batch_rename(files: &Rc<Files>, items: Vec<Item>) {
     let weak = Rc::downgrade(files);
     dialog.connect_response(Some("rename"), move |_, _| {
         let Some(files) = weak.upgrade() else { return };
-        let prefix = field.text().to_string();
-        let items = items.clone();
+        let pattern = field.text().to_string();
+        let items = items.as_ref().clone();
         one(&files, "Renaming…", "Selection", move |cancel| {
-            let names = ops::numbered_names(&items, &prefix, items.len())?;
+            let names = ops::patterned_names(&items, &pattern)?;
             ops::batch_rename(&items, &names, cancel)
         });
     });
