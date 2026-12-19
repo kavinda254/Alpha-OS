@@ -987,6 +987,8 @@ fn widgets(root: &gtk::Widget, name: &str) -> Vec<gtk::Widget> {
 
 #[test]
 fn streaming_pause_resume_reports_real_bytes() {
+    use std::os::unix::fs::FileExt;
+
     use operations::streaming::{self, Control};
 
     let tree = Tree::new();
@@ -994,7 +996,13 @@ fn streaming_pause_resume_reports_real_bytes() {
     let destination = tree.0.join("destination");
     fs::create_dir(&destination).unwrap();
     let bytes = 96 * 1024 * 1024;
-    fs::File::create(&source).unwrap().set_len(bytes).unwrap();
+    let payload = fs::File::create(&source).unwrap();
+    payload.set_len(bytes).unwrap();
+    // Write across chunk boundaries so the digest detects missing or misordered data.
+    for offset in (1u64..96).map(|chunk| chunk * 1024 * 1024 - 1) {
+        payload.write_all_at(&offset.to_le_bytes(), offset).unwrap();
+    }
+    drop(payload);
     let control = Control::new();
     let worker_control = Arc::clone(&control);
     let origin = Item::new(gio::File::for_path(&source));
@@ -1034,6 +1042,68 @@ fn streaming_pause_resume_reports_real_bytes() {
         sha256_stream(&source),
         sha256_stream(&destination.join("සිංහල.bin"))
     );
+}
+
+#[test]
+fn streaming_cancel_removes_partial_copy() {
+    use operations::streaming::{self, Control};
+
+    let tree = Tree::new();
+    let source = tree.0.join("original.bin");
+    let destination = tree.0.join("destination");
+    fs::create_dir(&destination).unwrap();
+    let existing = destination.join("existing.txt");
+    fs::write(&existing, "keep this file").unwrap();
+    let mut payload = fs::File::create(&source).unwrap();
+    std::io::Write::write_all(&mut payload, b"original data").unwrap();
+    payload.set_len(96 * 1024 * 1024).unwrap();
+    drop(payload);
+    let expected = sha256_stream(&source);
+    let control = Control::new();
+    let worker_control = Arc::clone(&control);
+    let origin = Item::new(gio::File::for_path(&source));
+    let target = gio::File::for_path(&destination);
+    let worker = std::thread::spawn(move || {
+        streaming::run(
+            &[origin],
+            &target,
+            Transfer::Copy,
+            Conflict::Skip,
+            &worker_control,
+        )
+    });
+    wait_for_stream(&control, &worker);
+    control.toggle_pause();
+    control.cancel();
+    let report = worker.join().unwrap();
+    assert!(report.cancelled);
+    assert_eq!((report.done, report.failed), (0, 0));
+    let entries: Vec<_> = fs::read_dir(&destination)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(entries, [existing.clone()]);
+    assert_eq!(fs::read_to_string(existing).unwrap(), "keep this file");
+    assert_eq!(sha256_stream(&source), expected);
+}
+
+#[test]
+fn cancelled_stream_skips_destination_validation() {
+    use operations::streaming::{self, Control};
+
+    let tree = Tree::new();
+    let control = Control::new();
+    control.cancel();
+    let report = streaming::run_at(
+        &[],
+        &gio::File::for_path(tree.0.join("unavailable")),
+        Transfer::Copy,
+        Conflict::Skip,
+        &control,
+        Some("original destination"),
+    );
+    assert!(report.cancelled);
+    assert_eq!((report.done, report.failed), (0, 0));
 }
 
 #[test]

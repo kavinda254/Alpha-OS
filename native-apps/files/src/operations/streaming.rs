@@ -77,6 +77,10 @@ impl Control {
         self.cancel.is_cancelled()
     }
 
+    pub fn cancellable(&self) -> &gio::Cancellable {
+        &self.cancel
+    }
+
     pub fn toggle_pause(&self) {
         let mut state = self.state.lock().unwrap();
         if state.progress.conflict.is_none() && !self.cancelled() {
@@ -218,19 +222,24 @@ fn run_on_context(
     expected_folder: Option<&str>,
 ) -> Report {
     let mut report = Report::default();
-    let destination = match Destination::open(folder) {
+    let destination = check_cancel(&control.cancel).and_then(|()| {
+        let destination = Destination::open(folder)?;
+        if let Some(expected) = expected_folder {
+            destination.check_queued_identity(expected, &control.cancel)?;
+        }
+        Ok(destination)
+    });
+    let destination = match destination {
         Ok(destination) => destination,
         Err(err) => {
-            report.record(folder.parse_name(), Err(err));
+            if control.cancelled() {
+                report.cancelled = true;
+            } else {
+                report.record(folder.parse_name(), Err(err));
+            }
             return report;
         }
     };
-    if let Some(expected) = expected_folder {
-        if let Err(err) = destination.check_queued_identity(expected, &control.cancel) {
-            report.record(folder.parse_name(), Err(err));
-            return report;
-        }
-    }
     let mut plans = Vec::new();
     let mut total = Amount::default();
     for item in items {

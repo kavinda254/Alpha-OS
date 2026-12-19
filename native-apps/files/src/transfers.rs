@@ -177,32 +177,31 @@ impl Manager {
         });
         self.rows.append(&job.row.root);
         let next = Rc::downgrade(&job);
+        let control = Arc::clone(&job.control);
         self.jobs.borrow_mut().push(job);
         self.pump();
         let weak = Rc::downgrade(self);
-        glib::MainContext::default().spawn_local(async move {
-            let identity = destination
-                .query_info_future(
-                    "id::file,standard::type",
-                    gio::FileQueryInfoFlags::NONE,
-                    glib::Priority::DEFAULT,
-                )
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|info| {
+        destination.query_info_async(
+            "id::file,standard::type",
+            gio::FileQueryInfoFlags::NONE,
+            glib::Priority::DEFAULT,
+            Some(control.cancellable()),
+            move |result| {
+                let identity = result.map_err(|error| error.to_string()).and_then(|info| {
                     if info.file_type() != gio::FileType::Directory {
                         return Err("Choose a destination folder.".into());
                     }
                     info.attribute_string("id::file")
                         .ok_or("Could not identify the destination folder.".into())
                 });
-            if let (Some(manager), Some(job)) = (weak.upgrade(), next.upgrade()) {
-                if job.phase.get() == Phase::Queued {
-                    job.destination_id.replace(Some(identity));
-                    manager.pump();
+                if let (Some(manager), Some(job)) = (weak.upgrade(), next.upgrade()) {
+                    if job.phase.get() == Phase::Queued {
+                        job.destination_id.replace(Some(identity));
+                        manager.pump();
+                    }
                 }
-            }
-        });
+            },
+        );
     }
 
     pub fn cancel_all(&self) {
@@ -223,6 +222,7 @@ impl Manager {
                     };
                     job.row.finish(&job.control.progress(), &report);
                     job.phase.set(Phase::Finished);
+                    job.control.cancel();
                     callback(&report);
                 }
             }

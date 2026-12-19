@@ -10,13 +10,17 @@ file count, speed, remaining data and estimated time. It supports cancellation,
 pause and resume between I/O operations, and Skip or Keep Both at conflicts.
 GIO streams regular files on background workers into private staging folders.
 Publication uses an exclusive rename and verifies the original destination.
+Cancelling a queued job cancels pending destination validation. Cancelling an
+active copy removes its unpublished staging data when the destination is still
+accessible.
 ALPHA Island integration is opt-in and shares transfer counts over D-Bus.
 
-- The locked release build, 10 standalone tests and both standalone GTK
-  smokes passed on Ubuntu 24.04. Disposable tests covered simultaneous jobs,
-  queued cancellation, pause and resume, conflict decisions, low space,
-  permission denial and simulated destination loss. SHA256 matched for streamed
-  copies and the cross-filesystem move.
+- The locked release build, 12 standalone tests and both standalone GTK
+  smokes passed from a fresh Ubuntu 24.04 build checkout. Disposable tests
+  covered simultaneous jobs, queued and in-flight cancellation, pause and
+  resume, conflicts, low space, permission denial and simulated destination
+  loss. SHA256 matched for resumed copies with data spanning chunk boundaries
+  and a cross-filesystem move. The latter also verified the original in Trash.
 - The GTK smoke verified the Island opt-in and D-Bus count and open-panel
   actions. The Shell extension passed syntax and schema checks. All 32
   standard tests and both existing repository GTK smoke suites passed.
