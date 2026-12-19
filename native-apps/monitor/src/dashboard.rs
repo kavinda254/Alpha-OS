@@ -331,59 +331,83 @@ pub fn history_graph(
         "{title} history, last 60 seconds"
     ))]);
     let history = Rc::clone(history);
-    let colors = [["#0033DD", "#00778C"], ["#0088FF", "#29D2F5"]]
-        .map(|pair| pair.map(|color| gdk::RGBA::parse(color).expect("valid chart color")));
     graph.set_draw_func(move |area, context, width, height| {
         let history = history.borrow();
-        let (width, height) = (f64::from(width), f64::from(height));
-        // Keep strokes inside the drawing area, including at the scale endpoints.
-        let (left, right, top, bottom) = (2.0, width - 2.0, 2.0, height - 2.0);
-        let dark = adw::StyleManager::for_display(&area.display()).is_dark();
-        let foreground = if dark { 1.0 } else { 0.0 };
-        context.set_source_rgba(foreground, foreground, foreground, 0.13);
-        context.set_line_width(1.0);
-        for y in [top, (top + bottom) / 2.0, bottom] {
-            context.move_to(left, y);
-            context.line_to(right, y);
-        }
-        let _ = context.stroke();
-        let Some(latest) = history.back() else {
-            return;
-        };
-        let scale = history_scale(&history, is_rate, &values);
-        let lanes = if is_rate { 2 } else { 1 };
-        for (lane, color) in colors[usize::from(dark)].iter().enumerate().take(lanes) {
-            context.set_source_rgb(
-                color.red().into(),
-                color.green().into(),
-                color.blue().into(),
-            );
-            context.set_line_width(2.0);
-            context.set_line_cap(cairo::LineCap::Round);
-            let mut connected = false;
-            for point in history.iter() {
-                if let Some(value) = values(point)[lane] {
-                    let age = latest.at.duration_since(point.at).as_secs_f64() / SPAN.as_secs_f64();
-                    let x = right - age * (right - left);
-                    let y = bottom - value / scale * (bottom - top);
-                    if connected {
-                        context.line_to(x, y);
-                    } else {
-                        context.move_to(x, y);
-                        context.line_to(x + 0.01, y);
-                    }
-                    connected = true;
-                } else {
-                    connected = false;
-                }
-            }
-            if lane == 1 {
-                context.set_dash(&[4.0, 4.0], 0.0);
-            }
-            let _ = context.stroke();
-        }
+        let Some(last) = history.back() else { return };
+        let series = history.iter().map(|point| (point.at, values(point)));
+        plot_history(
+            area,
+            context,
+            (width, height),
+            last.at,
+            SPAN,
+            history_scale(&history, is_rate, &values),
+            is_rate,
+            series,
+        );
     });
     graph
+}
+
+pub fn plot_history(
+    area: &gtk::DrawingArea,
+    context: &cairo::Context,
+    dimensions: (i32, i32),
+    newest: std::time::Instant,
+    span: Duration,
+    scale: f64,
+    is_rate: bool,
+    points: impl Iterator<Item = (std::time::Instant, [Option<f64>; 2])> + Clone,
+) {
+    let (width, height) = (f64::from(dimensions.0), f64::from(dimensions.1));
+    let (left, right, top, bottom) = (2.0, width - 2.0, 2.0, height - 2.0);
+    let dark = adw::StyleManager::for_display(&area.display()).is_dark();
+    let foreground = if dark { 1.0 } else { 0.0 };
+    context.set_source_rgba(foreground, foreground, foreground, 0.13);
+    context.set_line_width(1.0);
+    for y in [top, (top + bottom) / 2.0, bottom] {
+        context.move_to(left, y);
+        context.line_to(right, y);
+    }
+    let _ = context.stroke();
+    let colors = if dark {
+        ["#0088FF", "#29D2F5"]
+    } else {
+        ["#0033DD", "#00778C"]
+    };
+    for (lane, color) in colors.iter().enumerate().take(if is_rate { 2 } else { 1 }) {
+        let color = gdk::RGBA::parse(*color).expect("valid chart color");
+        context.set_source_rgb(
+            color.red().into(),
+            color.green().into(),
+            color.blue().into(),
+        );
+        context.set_line_width(2.0);
+        context.set_line_cap(cairo::LineCap::Round);
+        context.set_dash(if lane == 1 { &[4.0, 4.0] } else { &[] }, 0.0);
+        let mut connected = false;
+        for (at, values) in points.clone() {
+            let age = newest.duration_since(at).as_secs_f64() / span.as_secs_f64();
+            if age > 1.0 {
+                continue;
+            }
+            if let Some(value) = values[lane] {
+                let x = right - age * (right - left);
+                let y = bottom - value / scale * (bottom - top);
+                if connected {
+                    context.line_to(x, y);
+                } else {
+                    context.move_to(x, y);
+                    context.line_to(x + 0.01, y);
+                }
+                connected = true;
+            } else {
+                connected = false;
+            }
+        }
+        let _ = context.stroke();
+    }
+    context.set_dash(&[], 0.0);
 }
 
 pub fn label(text: &str, class: &str) -> gtk::Label {
@@ -404,7 +428,7 @@ fn summary_card(title: &str, id: &str) -> (gtk::Box, gtk::Label) {
     (card, value)
 }
 
-fn page() -> gtk::Box {
+pub fn page() -> gtk::Box {
     gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(14)
@@ -415,7 +439,7 @@ fn page() -> gtk::Box {
         .build()
 }
 
-fn scrolled(page: &gtk::Box) -> gtk::ScrolledWindow {
+pub fn scrolled(page: &gtk::Box) -> gtk::ScrolledWindow {
     let clamp = adw::Clamp::builder().maximum_size(1050).child(page).build();
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)

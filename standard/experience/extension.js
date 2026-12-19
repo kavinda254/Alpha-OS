@@ -10,6 +10,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 const launch = page => Gio.Subprocess.new(['/usr/bin/python3',
     '/usr/share/alpha-standard/experience.py', page], Gio.SubprocessFlags.NONE);
+const monitorId = 'org.alpha.Monitor.Native';
 
 export default class Island extends Extension {
     enable() {
@@ -25,6 +26,11 @@ export default class Island extends Extension {
             this.button.menu.addAction(action === 'PlayPause' ? 'Play / pause' : action,
                 () => launch(action));
         this.button.menu.addAction('Activity preferences', () => launch('Spaces'));
+        this.monitorLinks = [
+            this.button.menu.addAction('Open ALPHA Monitor', () => this.launchMonitor(false)),
+            this.button.menu.addAction('Open compact resource monitor', () => this.launchMonitor(true)),
+        ];
+        this.pinnedMonitors = new Map();
         this.shortcuts = this.button.menu.addAction('Open workspace shortcut', () => {
             const app = Gio.DesktopAppInfo.new(this.profile()?.shortcut ?? '');
             app?.launch([], global.create_app_launch_context(0, -1));
@@ -55,6 +61,11 @@ export default class Island extends Extension {
             })]);
         watch(this.settings, 'changed::progress', () => this.refresh());
         watch(this.settings, 'changed::island', () => this.refresh());
+        watch(this.settings, 'changed::monitor-in-island', () => this.syncMonitor());
+        watch(Gio.AppInfoMonitor.get(), 'changed', () => this.syncMonitor());
+        this.connections.push([global.window_manager,
+            global.window_manager.connect_after('map', (_, actor) => this.pinMonitor(actor.meta_window))]);
+        this.syncMonitor();
         watch(this.settings, 'changed::spaces', () => this.switchSpace());
         watch(global.workspace_manager, 'active-workspace-changed', () => this.switchSpace());
         watch(Main.messageTray, 'queue-changed', () => {
@@ -97,6 +108,51 @@ export default class Island extends Extension {
         return JSON.parse(this.settings.get_string('spaces'))[global.workspace_manager.get_active_workspace_index()];
     }
 
+    launchMonitor(compact) {
+        const app = Gio.DesktopAppInfo.new(`${monitorId}.desktop`);
+        if (!app)
+            return;
+        const context = global.create_app_launch_context(0, -1);
+        if (compact)
+            app.launch_action('Compact', context);
+        else
+            app.launch([], context);
+    }
+
+    syncMonitor() {
+        const active = this.settings.get_boolean('monitor-in-island');
+        const installed = Boolean(Gio.DesktopAppInfo.new(`${monitorId}.desktop`));
+        for (const item of this.monitorLinks)
+            item.visible = active && installed;
+        if (active && installed) {
+            for (const actor of global.get_window_actors())
+                this.pinMonitor(actor.meta_window);
+        } else {
+            this.unpinMonitors();
+        }
+    }
+
+    pinMonitor(window) {
+        if (!this.settings.get_boolean('monitor-in-island') || !window ||
+            this.pinnedMonitors.has(window) ||
+            window.get_title() !== 'ALPHA Monitor · Compact' || window.is_above())
+            return;
+        const app = Shell.WindowTracker.get_default().get_window_app(window);
+        if (window.get_gtk_application_id() !== monitorId && app?.get_id() !== `${monitorId}.desktop`)
+            return;
+        window.make_above();
+        const id = window.connect('unmanaged', () => this.pinnedMonitors.delete(window));
+        this.pinnedMonitors.set(window, id);
+    }
+
+    unpinMonitors() {
+        for (const [window, id] of this.pinnedMonitors) {
+            window.disconnect(id);
+            window.unmake_above();
+        }
+        this.pinnedMonitors.clear();
+    }
+
     switchSpace() {
         const p = this.profile();
         const saved = this.settings.get_string('baseline');
@@ -128,6 +184,7 @@ export default class Island extends Extension {
 
     disable() {
         Main.wm.removeKeybinding('search');
+        this.unpinMonitors();
         this.cancel?.cancel();
         this.cancel = null;
         if (this.timer)
@@ -138,6 +195,7 @@ export default class Island extends Extension {
             obj.disconnect(id);
         this.connections = [];
         this.button.destroy();
+        this.monitorLinks = null;
         this.power = null;
         const saved = this.settings.get_string('baseline');
         if (saved) {

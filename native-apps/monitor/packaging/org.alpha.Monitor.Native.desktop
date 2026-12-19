@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Monitor
+Comment=Inspect processes, system services and resource usage
+Exec=alpha-monitor
+TryExec=alpha-monitor
+Icon=org.alpha.Monitor.Native
+Terminal=false
+Categories=System;Monitor;
+Keywords=System;Task;Process;CPU;Memory;Battery;
+StartupNotify=true
+StartupWMClass=org.alpha.Monitor.Native
+Actions=Compact;
+
+[Desktop Action Compact]
+Name=Open Compact Resource Monitor
+Exec=alpha-monitor --compact
+Icon=org.alpha.Monitor.Native

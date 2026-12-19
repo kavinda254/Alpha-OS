@@ -3,6 +3,7 @@
 ALPHA Monitor is a standalone GTK4 and Libadwaita task manager built
 with the shared ALPHA design system. The navigation sidebar opens CPU, Memory,
 GPU, Storage and Network dashboards, plus Applications and Processes.
+Power, Startup, Services and History are also available from the sidebar.
 
 ## Build and test
 
@@ -40,6 +41,58 @@ GSK_RENDERER=cairo GSETTINGS_BACKEND=memory GTK_A11Y=none G_DEBUG=fatal-warnings
     cargo test --locked live_monitor_navigation_and_controls -- --ignored
   '
 ```
+
+Run `bash tests/smoke.sh` for the Phase 6 GTK test. It uses temporary XDG
+directories, a disposable D-Bus session, and Python with PyGObject for the
+systemd and power-profile fixtures.
+
+## Native package
+
+On Ubuntu 24.04 or a compatible ALPHA OS build environment, run
+`bash packaging/build.sh` from this directory. The script needs Cargo,
+`dpkg-dev`, and `desktop-file-utils` and produces
+`dist/alpha-monitor_0.1.0_<architecture>.deb`. Install the file with
+`apt install ./dist/<package>.deb`. The package has its own binary, desktop ID
+and icon. The legacy ALPHA and GNOME monitors can stay installed and remain
+available as fallbacks.
+
+## Desktop tools
+
+- **Power** shows charge, capacity-based battery health, cycle count and
+  battery power from Linux power-supply telemetry. It can also show average
+  CPU package power from readable RAPL counters. Battery and package power
+  measure different parts of the system. ALPHA Boost opens from this page
+  when its launcher is present, and the active profile is displayed when the
+  power profiles service responds.
+  [Linux power supplies](https://docs.kernel.org/power/power_supply_class.html)
+  [Linux power capping](https://docs.kernel.org/power/powercap/powercap.html)
+- **Startup** enables and disables per-user startup entries, and adds installed
+  desktop applications. It uses XDG per-user overrides for system entries and
+  can remove entries created by ALPHA Monitor.
+  [Desktop autostart specification](https://specifications.freedesktop.org/autostart/latest/)
+- **Services** lists system and user systemd services. Open a row to inspect
+  its unit state, file, main PID and last result when available. The page uses
+  read-only D-Bus calls.
+  [systemd D-Bus interface](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html)
+- **History** plots up to 15 minutes of aggregate session readings. Use
+  **Export Diagnostic Report** in the menu to save a text snapshot and
+  history table. Reports omit process command lines and network identifiers.
+- **Compact Monitor** is a separate, movable window. Launch it from the menu,
+  the desktop launcher action, or `alpha-monitor --compact`. On GNOME,
+  **Show Monitor in ALPHA Island** adds optional launcher actions and pins the
+  compact window above others when the updated Island extension is enabled.
+  [Mutter window API](https://mutter.gnome.org/meta/class.Window.html)
+- **Refresh interval** offers one, two or five seconds and saves the choice
+  per user. When both windows are minimized or hidden, sampling slows to five
+  times the visible interval, with a minimum of five seconds.
+- **Ctrl+Shift+Esc** opens the main window while Monitor has focus. Use
+  **Enable Ctrl+Shift+Esc Globally** to add the per-user GNOME shortcut.
+  Existing shortcut assignments take precedence. Remove the binding in
+  GNOME's Custom Shortcuts settings.
+
+The default Cairo renderer avoids initializing graphics backends unused by
+Monitor's interface. An explicitly configured GTK renderer takes precedence.
+[GTK runtime settings](https://docs.gtk.org/gtk4/running.html)
 
 ## Applications and processes
 
@@ -105,8 +158,8 @@ window remains if that task exits during the call.
   IDs visible in `/proc`, including sleeping processes.
 
 Counter-based rates require two samples. Missing readings are marked
-Unavailable, and graphs leave gaps. One worker reads the kernel counters
-once per second while the window is visible and once every five seconds while
-it is minimized or unmapped. The app retains at most 64 samples. Detailed
-hardware probes run when their panel is visible, with slower vendor and D-Bus
-queries cached separately.
+Unavailable, and graphs leave gaps. One worker reads the kernel counters at
+the configured cadence. The detail graphs retain up to 60 seconds, while
+aggregate session history retains up to 15 minutes. Detailed hardware probes
+run when their panel is visible, with slower vendor and D-Bus queries cached
+separately.

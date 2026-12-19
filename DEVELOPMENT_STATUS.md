@@ -2,8 +2,19 @@
 
 ## Current phase
 
-Phase 5 extends [standalone ALPHA Monitor](native-apps/monitor/README.md) on
-`standard-2.0-development` with detailed performance dashboards.
+Phase 6 completes [standalone ALPHA Monitor](native-apps/monitor/README.md) on
+`standard-2.0-development`. It adds battery health and supported power readings,
+ALPHA Boost, startup application management, read-only system and user service
+inspection, a compact window, session resource history, configurable refresh,
+diagnostic export, Ctrl+Shift+Esc, and optional ALPHA Island integration.
+The standalone Debian package has its own launcher and ALPHA icon and can be
+installed alongside the existing monitor. See the
+[Phase 6 completion report](docs/native-apps/phase-6-monitor.md) for test
+coverage, idle profiling, and remaining verification.
+
+## Previous checkpoints
+
+Phase 5 extended the standalone monitor with detailed performance dashboards.
 
 - CPU shows model, reported clocks, temperature, per-logical-CPU utilization
   and selectable history. Memory adds total and available RAM, cache, swap,
@@ -20,8 +31,6 @@ Phase 5 extends [standalone ALPHA Monitor](native-apps/monitor/README.md) on
 - Live checks on physical GPU and Wi-Fi hardware, active ZRAM and SMART/NVMe
   reporting remain open, alongside GNOME Wayland testing and profiling under
   a 4 GB RAM limit.
-
-## Previous checkpoint
 
 Phase 4 added grouped Applications and the Processes tree, property and
 location actions, confirmed SIGTERM, and kernel-authorized nice changes.
@@ -66,9 +75,10 @@ motion.
 
 ## Next task
 
-Validate the performance dashboards on physical hardware under GNOME Wayland,
-including GPU sensors, Wi-Fi signal, active ZRAM and drive health. Profile the
-app under a 4 GB RAM limit before packaging and verify the Phase 4 runtime
-grouping with live Wine, Flatpak and Android workloads. Files cancellation
+Verify ALPHA Island pinning, the global shortcut, live systemd and Boost, and
+idle usage on ALPHA OS under GNOME Wayland with 4 GB RAM. Validate battery,
+CPU package power, GPU sensors, Wi-Fi signal, ZRAM and drive health on
+supported hardware. Verify runtime grouping with live Wine, Flatpak and
+Android workloads. Files cancellation
 during a real transfer, drag-and-drop and permission-denied handling remain open in the
 [development checklist](docs/native-apps/checklist.md).
