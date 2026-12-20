@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Appearance
+Comment=Change your background image or UI colors
+Exec=/usr/local/bin/alpha-background-settings
+Icon=org.gnome.Settings-appearance-symbolic
+NoDisplay=true
+Terminal=false
+StartupNotify=true
+Categories=GNOME;GTK;Settings;DesktopSettings;X-GNOME-Settings-Panel;X-GNOME-PersonalizationSettings;
+OnlyShowIn=GNOME;

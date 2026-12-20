@@ -463,7 +463,7 @@ class Desktop(Gtk.Window):
         query = self.entry("Alt + Space   ·   Apps, files, arithmetic or system commands")
         results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.body.add(results)
-        commands = {"Settings": ["gnome-control-center"], "Lock screen": ["loginctl", "lock-session"],
+        commands = {"Settings": ["gtk-launch", "org.alpha.Settings"], "Lock screen": ["loginctl", "lock-session"],
                     "Log out…": ["gnome-session-quit", "--logout"], "Power off…": ["gnome-session-quit", "--power-off"],
                     "Home folder": None}
         apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]
@@ -537,7 +537,7 @@ class Desktop(Gtk.Window):
         row = self.row()
         self.button("Light", lambda: interface.set_string("color-scheme", "default"), row)
         self.button("Dark", lambda: interface.set_string("color-scheme", "prefer-dark"), row)
-        self.button("Wallpaper…", lambda: self.command(["gnome-control-center", "background"]), row)
+        self.button("Wallpaper…", lambda: self.command(["/usr/local/bin/alpha-background-settings"]), row)
         self.body.add(label("ALPHA Files accent"))
         accent = Gtk.ComboBoxText()
         for key, title in (("electric", "Electric"), ("royal", "Royal"), ("cyan", "Cyan")):

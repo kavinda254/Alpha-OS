@@ -20,8 +20,9 @@ ACTIONS = {
         "Review and install drivers…": ["/usr/local/bin/alpha-drivers"],
     }),
     "desktop": ("Desktop", {
-        "Settings": ["gnome-control-center"],
-        "Appearance": ["gnome-control-center", "background"],
+        "ALPHA Settings": ["gtk-launch", "org.alpha.Settings"],
+        "Appearance": ["/usr/local/bin/alpha-background-settings"],
+        "GNOME Settings": ["gnome-control-center"],
         "Motion · Enable animations": ["gsettings", "set", "org.gnome.desktop.interface", "enable-animations", "true"],
         "Motion · Reduce animations": ["gsettings", "set", "org.gnome.desktop.interface", "enable-animations", "false"],
         "Themes · Panel layout": ["gnome-extensions", "enable", "dash-to-panel@jderose9.github.com"],

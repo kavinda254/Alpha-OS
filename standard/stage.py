@@ -51,6 +51,17 @@ def stage(root, kind="installed"):
             target = folder/name
             target.unlink(missing_ok=True)
             shutil.copyfile(src/name, target)
+    # Shell and Desktop Icons use this desktop ID for their wallpaper menu item.
+    # Keep the GNOME package's launcher and executable available in /usr.
+    for name, folder, mode in (("gnome-background-panel.desktop", "share/applications", 0o644),
+                               ("alpha-background-settings", "bin", 0o755)):
+        directory = root/"usr/local"/folder
+        directory.resolve().relative_to(root)
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory/name
+        target.unlink(missing_ok=True)
+        shutil.copyfile(src/name, target)
+        target.chmod(mode)
     (schemas/"gschemas.compiled").resolve().relative_to(root)
     subprocess.run(["glib-compile-schemas", str(schemas)], check=True)
     fusion_source = Path(__file__).parent/"packaging/alpha-standard-fusion.desktop"

@@ -1,0 +1,6 @@
+#!/bin/sh
+settings=${0%/*}/../../lib/alpha-native/settings.py
+if [ -r "$settings" ]; then
+    exec /usr/bin/python3 -B "$settings" --page appearance
+fi
+exec gnome-control-center background

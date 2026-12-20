@@ -17,6 +17,7 @@ export default class Island extends Extension {
     enable() {
         this.settings = this.getSettings();
         this.bg = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+        this.spaceWallpaper = new Map();
         this.alerts = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
         this.button = new PanelMenu.Button(0.5, 'ALPHA Island');
         this.label = new St.Label({style: 'border-radius: 18px; background-color: #10152f; color: #89edff; padding: 3px 14px;'});
@@ -74,6 +75,8 @@ export default class Island extends Extension {
         this.syncMonitor();
         watch(this.settings, 'changed::spaces', () => this.switchSpace());
         watch(global.workspace_manager, 'active-workspace-changed', () => this.switchSpace());
+        watch(this.bg, 'changed::picture-uri', () => this.rememberWallpaper('picture-uri', 'light'));
+        watch(this.bg, 'changed::picture-uri-dark', () => this.rememberWallpaper('picture-uri-dark', 'dark'));
         watch(Main.messageTray, 'queue-changed', () => {
             const notification = Main.messageTray._notification;
             if (!notification || !this.alerts.get_boolean('show-banners'))
@@ -214,6 +217,18 @@ export default class Island extends Extension {
         this.disconnectFilesActions();
     }
 
+    rememberWallpaper(key, variant) {
+        const saved = this.settings.get_string('baseline');
+        const uri = this.bg.get_string(key);
+        const applied = this.spaceWallpaper.get(key);
+        this.spaceWallpaper.delete(key);
+        if (!saved || uri === applied)
+            return;
+        const base = JSON.parse(saved);
+        base[variant] = uri;
+        this.settings.set_string('baseline', JSON.stringify(base));
+    }
+
     switchSpace() {
         const p = this.profile();
         const saved = this.settings.get_string('baseline');
@@ -226,8 +241,11 @@ export default class Island extends Extension {
         }
         if (p || saved) {
             const base = JSON.parse(this.settings.get_string('baseline'));
-            this.bg.set_string('picture-uri', p?.wallpaper || base.light);
-            this.bg.set_string('picture-uri-dark', p?.wallpaper || base.dark);
+            for (const [key, fallback] of [['picture-uri', base.light], ['picture-uri-dark', base.dark]]) {
+                const uri = p?.wallpaper || fallback;
+                this.spaceWallpaper.set(key, uri);
+                this.bg.set_string(key, uri);
+            }
             this.alerts.set_boolean('show-banners', p?.alerts ?? base.alerts);
             if (!p)
                 this.settings.reset('baseline');

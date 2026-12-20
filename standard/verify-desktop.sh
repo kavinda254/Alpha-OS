@@ -11,7 +11,7 @@ for file in "$app"/{engine,experience}.py "$ext"/alpha-island@alpha-os/{extensio
   cmp "$file" "$src/${file##*/}"
   echo "Verified $file"
 done
-for source in ../native-apps/alpha-native/*.py; do
+for source in ../native-apps/alpha-native/{design,files,metrics,monitor,settings,settings_backend,storage}.py; do
   unsquashfs -cat verify.sq "usr/lib/alpha-native/${source##*/}" | cmp - "$source"
   echo "Verified $source"
 done
@@ -24,6 +24,9 @@ done
 unsquashfs -ls verify.sq > files.txt
 for file in usr/bin/alpha-files usr/bin/alpha-fusion usr/share/applications/org.alpha.Files.Native.desktop usr/share/icons/hicolor/256x256/apps/org.alpha.Files.Native.png; do
   unsquashfs -ls verify.sq "$file" | grep -Fx "squashfs-root/$file"
+done
+for file in share/applications/gnome-background-panel.desktop bin/alpha-background-settings; do
+  unsquashfs -cat verify.sq "usr/local/$file" | cmp - "$src/${file##*/}"
 done
 for file in usr/bin/{timeshift-launcher,deja-dup,pkexec,flatpak,grub-script-check,gnome-extensions} usr/sbin/update-grub usr/share/gnome-shell/extensions/{alpha-motion@alpha-os/{extension,welcome},gsconnect@andyholmes.github.io/extension,dash-to-panel@jderose9.github.com/extension}.js; do
   grep -Fx "squashfs-root/$file" files.txt

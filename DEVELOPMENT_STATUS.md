@@ -2,6 +2,34 @@
 
 ## Current phase
 
+Phase 14 packages ALPHA Settings with the shared GTK4 and Libadwaita design.
+Its sections cover Appearance, Desktop, Display, Wi-Fi, Bluetooth, Sound,
+Power, Accessibility, Keyboard Shortcuts, Privacy, Default Applications,
+Compatibility, and System Information. The app writes supported preferences
+through GSettings and GIO and opens native GNOME panels for device pairing,
+network selection, monitor arrangement, audio device controls, and other
+advanced settings. It opens ALPHA Boost, Themes, Hardware Center, Shield,
+Spaces, Fusion, and App Center from the relevant sections.
+
+- The desktop **Change Background** action opens ALPHA Appearance, which
+  keeps a local wallpaper copy and updates both light and dark variants.
+  ALPHA Spaces retains the updated baseline when leaving a workspace profile.
+  GNOME Appearance remains available from ALPHA Settings.
+- All 34 checks in `bash standard/test.sh`, the standard desktop and classic
+  native-app GTK smokes, and the packaged Settings GTK smoke passed on Ubuntu
+  24.04. Settings smoke opened all 13 pages and changed real dconf values,
+  wallpaper URIs, ALPHA shortcuts, and document and installer associations in a
+  temporary profile. Wi-Fi and Bluetooth writes used D-Bus fixtures. GNOME
+  Shell 46 under Xvfb opened ALPHA Settings from the desktop right-click menu.
+  The interactive wallpaper chooser applied both variants, and a workspace
+  profile applied its override and then restored the updated baseline. The
+  native GNOME Appearance link opened alongside ALPHA Settings.
+- Next, verify the desktop menu and wallpaper behavior on the target ALPHA OS
+  GNOME Wayland session, and exercise physical radios, displays and audio
+  devices, plus power profiles under a 4 GB RAM limit.
+
+## Previous checkpoints
+
 Phase 13 integrates native ALPHA Files with the Standard desktop. The desktop
 launcher uses the original ALPHA folder icon. The ALPHA Island GNOME Shell
 extension binds Super+E. The Files menu can switch the GNOME folder handler for
@@ -28,8 +56,6 @@ existing default, with Nemo or Nautilus available as fallback.
   Themes, and Shield's locked state.
 - A live GNOME Wayland shortcut, paired-phone transfer, gocryptfs mount and
   lock cycle, and full installer runtime sessions still need verification.
-
-## Previous checkpoints
 
 Phase 12 adds Smart Search, Duplicate Finder, Storage Analyzer, Integrated
 Terminal, Smart Rename, and Quick Share to
@@ -232,14 +258,15 @@ motion.
 - GitHub Actions verified the candidate checksum, installed payload and BIOS/UEFI
   menus. Full installation and reboot of this candidate remain open.
   [Candidate build](https://github.com/kavinda254/Alpha-OS/actions/runs/50306745088)
-- Settings, shortcut configuration and Store have local source drafts awaiting
-  review, functional tests and packaging. Runtime install-and-launch validation
+- The standalone shortcut configuration and Store drafts still await review,
+  functional tests and packaging. Runtime install-and-launch validation
   through Fusion also remains open. See the [previous checkpoint](docs/native-apps/README.md)
   for feature coverage and evidence.
 
 ## Next task
 
-Validate Super+E, file associations, phone sending, the Shield mount and lock
+Verify Phase 14 on the target GNOME Wayland desktop with physical hardware.
+Then validate Super+E, file associations, phone sending, the Shield mount and lock
 cycle, and Fusion runtime installs under GNOME Wayland on ALPHA OS with 4 GB
 RAM. Confirm the existing manager can be restored before wider default rollout.
 Profile large duplicate and storage scans and try Quick Share from a second device
