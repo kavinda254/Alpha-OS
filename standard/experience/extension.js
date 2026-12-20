@@ -116,11 +116,11 @@ export default class Island extends Extension {
         const home = Gio.File.new_for_path(GLib.get_home_dir());
         const preferred = Gio.AppInfo.get_default_for_type('inode/directory', false);
         const fallback = this.settings.get_string('files-fallback');
-        const candidates = [Gio.DesktopAppInfo.new(`${filesId}.desktop`), preferred,
-            fallback ? Gio.DesktopAppInfo.new(fallback) : null,
-            Gio.DesktopAppInfo.new('nemo.desktop'), Gio.DesktopAppInfo.new('org.gnome.Nautilus.desktop')];
-        for (const app of candidates) {
+        const candidates = [`${filesId}.desktop`, preferred?.get_id(), fallback,
+            'nemo.desktop', 'org.gnome.Nautilus.desktop'];
+        for (const id of new Set(candidates.filter(Boolean))) {
             try {
+                const app = Gio.DesktopAppInfo.new(id);
                 if (app?.launch([home], global.create_app_launch_context(0, -1)))
                     return;
             } catch (error) {
