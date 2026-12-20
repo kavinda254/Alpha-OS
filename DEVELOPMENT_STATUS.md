@@ -31,6 +31,15 @@ Terminal, Smart Rename, and Quick Share to
   listener closure. Phone scanning, GNOME Wayland, and profiling on a 4 GB
   target remain open.
 
+## Development container setup
+
+The Ubuntu 24.04 dev container uses Node.js 24 and installs Codex and Context
+Mode during post-create setup. A fresh Docker container ran the command as
+the `vscode` user. Context Mode setup passed, `codex mcp list` showed the
+server enabled, and all 32 tests in `bash standard/test.sh` passed. The next
+setup check is to open a new Codespace and confirm the Context Mode hook
+runs on a Codex tool call.
+
 ## Previous checkpoints
 
 Phase 11 adds ALPHA Peek and ALPHA Drop to

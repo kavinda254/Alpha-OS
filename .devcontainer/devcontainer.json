@@ -1,0 +1,14 @@
+{
+  "name": "ALPHA OS",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/node:2": {
+      "version": "24"
+    }
+  },
+  "postCreateCommand": [
+    "bash",
+    "-c",
+    "source \"${NVM_DIR:-/usr/local/share/nvm}/nvm.sh\" && nvm install 24 && nvm alias default 24 && npm i -g @openai/codex context-mode && codex plugin marketplace add mksglu/context-mode && codex plugin add context-mode@context-mode && context-mode setup --agents codex --yes"
+  ]
+}
