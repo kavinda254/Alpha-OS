@@ -1437,19 +1437,23 @@ fn terminal(file: &gio::File) -> Result<(), String> {
             .ok_or("The item has no parent folder.")?
             .to_owned()
     };
-    let terminal = [
+    let terminals = [
+        "alpha-terminal",
         "xdg-terminal-exec",
         "kgx",
         "gnome-terminal",
         "x-terminal-emulator",
     ]
     .into_iter()
-    .find_map(glib::find_program_in_path)
-    .ok_or("No supported terminal is installed.")?;
+    .filter_map(glib::find_program_in_path);
     let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
     launcher.set_cwd(directory);
-    launcher
-        .spawn(&[OsStr::new(&terminal)])
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    let mut error = "No supported terminal is installed.".to_owned();
+    for terminal in terminals {
+        match launcher.spawn(&[OsStr::new(&terminal)]) {
+            Ok(_) => return Ok(()),
+            Err(failure) => error = failure.to_string(),
+        }
+    }
+    Err(error)
 }

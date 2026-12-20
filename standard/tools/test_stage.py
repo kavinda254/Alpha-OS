@@ -15,8 +15,13 @@ class StageTests(unittest.TestCase):
         (self.root/"usr/sbin").mkdir(parents=True)
 
     def test_staging(self):
+        terminals = self.root/"etc/xdg/xdg-terminals.list"
+        terminals.parent.mkdir(parents=True)
+        terminals.write_text("org.gnome.Terminal.desktop\n")
         stage(self.root)
         stage(self.root)
+        self.assertEqual(terminals.read_text().splitlines(),
+                         ["org.alpha.Terminal.desktop", "org.gnome.Terminal.desktop"])
         entries = list((self.root/"usr/share/applications").glob("*.desktop"))
         self.assertEqual(len(entries), 13)
         for name in ACTIONS:

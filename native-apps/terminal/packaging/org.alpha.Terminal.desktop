@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Terminal
+GenericName=Terminal Emulator
+Comment=Run a shell in tabs and split panes
+Exec=alpha-terminal
+TryExec=alpha-terminal
+Icon=utilities-terminal
+Terminal=false
+StartupNotify=true
+Categories=System;TerminalEmulator;
+Keywords=Shell;Command;Console;Terminal;
+X-TerminalArgExec=--

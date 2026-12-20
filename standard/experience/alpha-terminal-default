@@ -1,0 +1,11 @@
+#!/bin/sh
+# Honor the desktop's selected terminal on current Ubuntu releases.
+if command -v xdg-terminal-exec >/dev/null 2>&1; then
+    exec xdg-terminal-exec "$@"
+fi
+for terminal in alpha-terminal x-terminal-emulator gnome-terminal kgx ptyxis xterm; do
+    if command -v "$terminal" >/dev/null 2>&1; then
+        exec "$terminal" "$@"
+    fi
+done
+exit 127

@@ -3,3 +3,6 @@ enabled-extensions=['dash-to-panel@jderose9.github.com', 'alpha-motion@alpha-os'
 
 [org.gnome.desktop.wm.keybindings]
 activate-window-menu=['<Alt>F3']
+
+[org.gnome.desktop.default-applications.terminal]
+exec='/usr/local/bin/alpha-terminal-default'

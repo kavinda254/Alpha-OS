@@ -1,0 +1,11 @@
+Package: alpha-terminal
+Version: 0.1.0
+Architecture: all
+Maintainer: Kavinda Dananjaya <166293518+kavinda254@users.noreply.github.com>
+Section: utils
+Priority: optional
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.10), gir1.2-adw-1 (>= 1.4), gir1.2-vte-3.91
+Suggests: alpha-files, xdg-terminal-exec
+Description: Native ALPHA OS terminal emulator
+ GTK4 and VTE terminal with tabs, split panes, configurable appearance and
+ shortcuts, and ALPHA Files integration.

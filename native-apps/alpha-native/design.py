@@ -102,7 +102,7 @@ def shortcut(w, key, action):
 
 
 class Window(Adw.ApplicationWindow):
-    def __init__(self, app, title):
+    def __init__(self, app, title, *, sidebar=True):
         super().__init__(
             application=app,
             title="ALPHA " + title,
@@ -113,25 +113,28 @@ class Window(Adw.ApplicationWindow):
         self.head.pack_end(
             btn("Appearance", self.preferences, "preferences-system-symbolic")
         )
-        self.side = box(vertical=True, gap=4, pad=12, width_request=174)
-        sidebar = Adw.ToolbarView()
-        sidebar.add_top_bar(
-            Adw.HeaderBar(title_widget=label("ALPHA   /   " + title, "heading"))
-        )
-        sidebar.set_content(scroll(self.side))
         self.main = Adw.ToolbarView()
         self.main.add_top_bar(self.head)
-        self.split = Adw.OverlaySplitView(
-            sidebar=sidebar,
-            content=self.main,
-            min_sidebar_width=205,
-            max_sidebar_width=224,
-        )
-        self.set_content(self.split)
-        self.head.pack_start(btn("Navigation", self.toggle, "sidebar-show-symbolic"))
-        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 780sp"))
-        bp.add_setter(self.split, "collapsed", True)
-        self.add_breakpoint(bp)
+        if sidebar:
+            self.side = box(vertical=True, gap=4, pad=12, width_request=174)
+            sidebar_view = Adw.ToolbarView()
+            sidebar_view.add_top_bar(
+                Adw.HeaderBar(title_widget=label("ALPHA   /   " + title, "heading"))
+            )
+            sidebar_view.set_content(scroll(self.side))
+            self.split = Adw.OverlaySplitView(
+                sidebar=sidebar_view,
+                content=self.main,
+                min_sidebar_width=205,
+                max_sidebar_width=224,
+            )
+            self.set_content(self.split)
+            self.head.pack_start(btn("Navigation", self.toggle, "sidebar-show-symbolic"))
+            bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 780sp"))
+            bp.add_setter(self.split, "collapsed", True)
+            self.add_breakpoint(bp)
+        else:
+            self.set_content(self.main)
         self.set_size_request(360, 320)
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css, 600)

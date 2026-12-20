@@ -2,6 +2,30 @@
 
 ## Current phase
 
+Phase 16 adds standalone ALPHA Terminal using GTK4, VTE, and the shared ALPHA
+window design. It provides tabs, resizable horizontal and vertical splits,
+independent shells, scrollback search, clipboard actions, configurable
+shortcuts, color themes, font selection, and optional window transparency.
+New tabs and splits inherit the active shell's local directory. ALPHA Files can
+open a folder in Terminal, and Terminal can open the active directory in Files.
+
+- Standard routes GNOME's existing Ctrl+Alt+T shortcut to ALPHA Terminal by
+  default. Desktop terminal preferences and installed fallback terminals
+  remain available. The standalone Debian package can be built with
+  `bash native-apps/terminal/packaging/build.sh /tmp/alpha-terminal.deb`.
+- All 36 standard checks passed on Ubuntu 24.04. Standard desktop, classic
+  native-app, and ALPHA Settings GTK smokes passed. The rebuilt ALPHA Files
+  GTK smoke verified terminal selection, fallback, and the directory passed
+  to each launcher.
+  The standalone package smoke exercised real split shells, pane teardown,
+  search, clipboard, live directory inheritance, Files handoff, and a remapped
+  shortcut. GNOME Shell 46 under Xvfb opened the packaged terminal with
+  Ctrl+Alt+T, and the upstream XDG resolver selected its desktop entry.
+- Next, verify the shortcut, directory handoff and transparency in the target
+  ALPHA OS GNOME Wayland session and profile several open tabs under 4 GB RAM.
+
+## Previous checkpoints
+
 Phase 15 replaces App Center with ALPHA Store using the shared GTK4 and
 Libadwaita design. Discover reads the configured Flatpak repositories' AppStream
 metadata for featured applications, categories, search, descriptions, screenshots,
@@ -24,8 +48,6 @@ installs run off the GTK thread.
 - Next, verify the Store in the target ALPHA OS GNOME Wayland session, including
   system-wide Flatpak authorization, actual Wine and Waydroid installs and
   removals, and responsiveness under a 4 GB RAM limit.
-
-## Previous checkpoints
 
 Phase 14 packages ALPHA Settings with the shared GTK4 and Libadwaita design.
 Its sections cover Appearance, Desktop, Display, Wi-Fi, Bluetooth, Sound,
@@ -288,6 +310,7 @@ motion.
 
 ## Next task
 
+Verify Phase 16 in the target GNOME Wayland session under a 4 GB RAM limit.
 Verify Phase 15 on the target GNOME Wayland desktop with live Fusion runtimes,
 then verify Phase 14 on the same desktop with physical hardware.
 Then validate Super+E, file associations, phone sending, the Shield mount and lock

@@ -862,6 +862,18 @@ fn file_operations_smoke() {
         fs::read_to_string(fixture.join("terminal-directory"))
             .is_ok_and(|path| path.trim() == source.to_string_lossy())
     });
+    let alpha_terminal = fixture.join("bin/alpha-terminal");
+    fs::write(
+        &alpha_terminal,
+        "#!/bin/sh\npwd -P > \"$ALPHA_FILES_TEST_ROOT/alpha-terminal-directory\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&alpha_terminal, fs::Permissions::from_mode(0o755)).unwrap();
+    action("terminal");
+    until("ALPHA Terminal preferred in local folder", || {
+        fs::read_to_string(fixture.join("alpha-terminal-directory"))
+            .is_ok_and(|path| path.trim() == source.to_string_lossy())
+    });
 
     let drop_folder = source.join("Drop target");
     fs::create_dir(&drop_folder).unwrap();
