@@ -83,7 +83,6 @@ def stage(root, kind="installed"):
             ("Spaces", "preferences-desktop-wallpaper"), ("Connect", "phone"),
             ("Shield", "security-high"), ("Recovery", "drive-harddisk"),
             ("Search", "system-search"), ("Themes", "preferences-desktop-theme"))),
-        ("apps", "App Center", "center.py apps", "system-software-install"),
         ("hardware", "Hardware Center", "center.py hardware", "computer"),
         ("desktop", "Desktop", "center.py desktop", "preferences-desktop"),
         ("power", "Boost", "alpha_power.py", "battery"),
@@ -99,6 +98,17 @@ Terminal=false
 Categories=System;
 """, encoding="utf8", newline="\n")
 
+    legacy = entries/"alpha-standard-apps.desktop"
+    legacy.unlink(missing_ok=True)
+    legacy.write_text("""[Desktop Entry]
+Type=Application
+Name=ALPHA Store
+Exec=gtk-launch org.alpha.Store
+Icon=system-software-install
+Terminal=false
+NoDisplay=true
+Categories=Settings;PackageManager;
+""", encoding="utf8")
 
     fusion = entries/"alpha-standard-fusion.desktop"
     fusion.unlink(missing_ok=True)

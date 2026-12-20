@@ -2,6 +2,31 @@
 
 ## Current phase
 
+Phase 15 replaces App Center with ALPHA Store using the shared GTK4 and
+Libadwaita design. Discover reads the configured Flatpak repositories' AppStream
+metadata for featured applications, categories, search, descriptions, screenshots,
+and per-app download sizes. Users can enable signed Flathub. The Installed,
+Updates, and Downloads pages show the local inventory and run serialized
+libflatpak transactions with progress and cancellation. Catalog loading and
+installs run off the GTK thread.
+
+- Runtimes lists installed Flatpak runtimes, removes unused user runtimes, and
+  connects to Fusion for local Linux installers, Wine prefix management, and
+  Waydroid session and application management. The existing App Center launcher
+  ID and ALPHA Settings open the new Store.
+- All 36 standard checks and the Standard desktop, classic native-app,
+  Settings, and Store GTK smokes passed on Ubuntu 24.04. The packaged Store
+  smoke exercised category and search filters, queued cancellation, and a real
+  Flatpak install, update, uninstall, and unused-runtime cleanup against an
+  isolated repository. Store displayed signed Flathub listings and a published
+  screenshot. GNOME Calculator's download size was resolved before installing
+  and removing it in a temporary user Flatpak installation.
+- Next, verify the Store in the target ALPHA OS GNOME Wayland session, including
+  system-wide Flatpak authorization, actual Wine and Waydroid installs and
+  removals, and responsiveness under a 4 GB RAM limit.
+
+## Previous checkpoints
+
 Phase 14 packages ALPHA Settings with the shared GTK4 and Libadwaita design.
 Its sections cover Appearance, Desktop, Display, Wi-Fi, Bluetooth, Sound,
 Power, Accessibility, Keyboard Shortcuts, Privacy, Default Applications,
@@ -27,8 +52,6 @@ Spaces, Fusion, and App Center from the relevant sections.
 - Next, verify the desktop menu and wallpaper behavior on the target ALPHA OS
   GNOME Wayland session, and exercise physical radios, displays and audio
   devices, plus power profiles under a 4 GB RAM limit.
-
-## Previous checkpoints
 
 Phase 13 integrates native ALPHA Files with the Standard desktop. The desktop
 launcher uses the original ALPHA folder icon. The ALPHA Island GNOME Shell
@@ -258,14 +281,15 @@ motion.
 - GitHub Actions verified the candidate checksum, installed payload and BIOS/UEFI
   menus. Full installation and reboot of this candidate remain open.
   [Candidate build](https://github.com/kavinda254/Alpha-OS/actions/runs/50306745088)
-- The standalone shortcut configuration and Store drafts still await review,
+- The standalone shortcut configuration draft still awaits review,
   functional tests and packaging. Runtime install-and-launch validation
   through Fusion also remains open. See the [previous checkpoint](docs/native-apps/README.md)
   for feature coverage and evidence.
 
 ## Next task
 
-Verify Phase 14 on the target GNOME Wayland desktop with physical hardware.
+Verify Phase 15 on the target GNOME Wayland desktop with live Fusion runtimes,
+then verify Phase 14 on the same desktop with physical hardware.
 Then validate Super+E, file associations, phone sending, the Shield mount and lock
 cycle, and Fusion runtime installs under GNOME Wayland on ALPHA OS with 4 GB
 RAM. Confirm the existing manager can be restored before wider default rollout.

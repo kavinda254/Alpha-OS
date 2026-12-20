@@ -31,6 +31,31 @@ class Tools(unittest.TestCase):
     def test_prefix_isolation(self):
         self.assertNotEqual(fusion.plan(self.file("exe"))[3], fusion.plan(self.file("msi"))[3])
 
+    def test_wine_management_targets_initialized_fusion_prefix(self):
+        prefix = self.root / "initialized"
+        (prefix / "drive_c").mkdir(parents=True)
+        (prefix / "installer-name").write_text("Setup.exe")
+        alias = self.root / "alias"
+        alias.symlink_to(prefix, target_is_directory=True)
+        with patch("fusion.wine_directory", return_value=self.root):
+            self.assertEqual(fusion.wine_prefixes(), [("Setup.exe", prefix)])
+            self.assertEqual(fusion.wine_management_command(prefix),
+                             (["wine", "uninstaller"], {"WINEPREFIX": str(prefix)}))
+            with self.assertRaises(ValueError):
+                fusion.wine_management_command(alias)
+
+    @patch("fusion.runtime_command")
+    def test_android_inventory_and_remove_verification(self, command):
+        status = "Session:\tRUNNING\nContainer:\tRUNNING\n"
+        listing = "Name: Calculator\npackageName: org.android.calculator\ncategories:\n"
+        command.side_effect = [status, listing]
+        self.assertEqual(fusion.android_apps(), (status.strip(), [("org.android.calculator", "Calculator")]))
+        command.side_effect = ["", status, listing]
+        with self.assertRaisesRegex(RuntimeError, "still reports"):
+            fusion.android_remove("org.android.calculator")
+        command.side_effect = ["", status, ""]
+        fusion.android_remove("org.android.calculator")
+
     def test_cancel(self):
         run = Mock()
         for ext in fusion.ROUTES:

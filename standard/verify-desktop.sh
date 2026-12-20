@@ -11,10 +11,11 @@ for file in "$app"/{engine,experience}.py "$ext"/alpha-island@alpha-os/{extensio
   cmp "$file" "$src/${file##*/}"
   echo "Verified $file"
 done
-for source in ../native-apps/alpha-native/{design,files,metrics,monitor,settings,settings_backend,storage}.py; do
+for source in ../native-apps/alpha-native/{design,files,metrics,monitor,settings,settings_backend,storage,store,store_backend}.py; do
   unsquashfs -cat verify.sq "usr/lib/alpha-native/${source##*/}" | cmp - "$source"
   echo "Verified $source"
 done
+unsquashfs -cat verify.sq usr/share/applications/alpha-standard-apps.desktop | grep -Fx 'Exec=gtk-launch org.alpha.Store'
 for source in ../native-apps/packaging/desktop/*.desktop; do
   unsquashfs -cat verify.sq "usr/share/applications/${source##*/}" | cmp - "$source"
 done

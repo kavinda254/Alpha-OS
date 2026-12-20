@@ -3,6 +3,7 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,66 @@ ROUTES = {
     ".flatpakref": ("Flatpak reference", "flatpak"),
 }
 
+ANDROID_ID = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*")
+
+
+def wine_directory():
+    return Path.home()/".local/share/alpha/fusion"
+
+
+def wine_prefixes():
+    prefixes = []
+    for prefix in sorted(wine_directory().glob("*")):
+        if not prefix.is_symlink() and (prefix/"drive_c").is_dir():
+            marker = prefix/"installer-name"
+            label = ""
+            if marker.is_file() and not marker.is_symlink():
+                try:
+                    with marker.open(errors="replace") as data:
+                        label = data.read(1024).strip()
+                except OSError:
+                    pass
+            prefixes.append((label or prefix.name, prefix))
+    return prefixes
+
+
+def wine_management_command(prefix):
+    if prefix not in {path for _, path in wine_prefixes()}:
+        raise ValueError("The Fusion Wine prefix is unavailable.")
+    return ["wine", "uninstaller"], {"WINEPREFIX": str(prefix)}
+
+
+def runtime_command(*args):
+    result = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=25)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f"{args[0]} failed.")
+    return result.stdout
+
+
+def android_apps():
+    status = runtime_command("waydroid", "status")
+    if not any(line.split() == ["Session:", "RUNNING"] for line in status.splitlines()):
+        return status.strip(), []
+    apps = {}
+    name = None
+    for line in runtime_command("waydroid", "app", "list").splitlines():
+        field, _, value = line.partition(":")
+        value = value.strip()
+        if field == "Name":
+            name = value
+        elif field == "packageName" and ANDROID_ID.fullmatch(value):
+            apps[value] = name or value
+            name = None
+    return status.strip(), sorted(apps.items(), key=lambda app: app[1].casefold())
+
+
+def android_remove(app_id):
+    if not ANDROID_ID.fullmatch(app_id):
+        raise ValueError("Invalid Android application ID.")
+    runtime_command("waydroid", "app", "remove", app_id)
+    if app_id in dict(android_apps()[1]):
+        raise RuntimeError("Waydroid still reports the app as installed.")
+
 
 def plan(file):
     path = Path(file).resolve(strict=True)
@@ -29,7 +90,7 @@ def plan(file):
     env = {}
     if ext in (".exe", ".msi"):
         key = hashlib.sha256(os.fsencode(path)).hexdigest()[:24]
-        env["WINEPREFIX"] = str(Path.home()/".local/share/alpha/fusion"/key)
+        env["WINEPREFIX"] = str(wine_directory()/key)
         args = ["wine", *(["msiexec", "/i"] if ext == ".msi" else []), name]
     elif ext == ".apk":
         args = ["waydroid", "app", "install", name]
@@ -104,7 +165,14 @@ def launch(file, confirm, run=subprocess.run, which=shutil.which):
     if label == "Waydroid":
         android_session()
     if env:
-        Path(env["WINEPREFIX"]).mkdir(mode=0o700, parents=True, exist_ok=True)
+        prefix = Path(env["WINEPREFIX"])
+        prefix.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not prefix.is_symlink():
+            try:
+                with (prefix/"installer-name").open("x") as marker:
+                    marker.write(Path(args[-1]).name)
+            except OSError:
+                pass
     if label.startswith("Flatpak"):
         result = run(args, env=os.environ.copy(), cwd=Path.home(), text=True, capture_output=True)
         if result.returncode:

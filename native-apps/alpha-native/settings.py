@@ -402,7 +402,7 @@ class Settings(Window):
     def compatibility(self, group):
         self.alpha(group, "ALPHA Fusion", "alpha-standard-fusion.desktop",
                    "Review and open Windows, Android and Linux installers")
-        self.alpha(group, "App Center", "alpha-standard-apps.desktop")
+        self.alpha(group, "ALPHA Store", "org.alpha.Store.desktop")
         for title, executable in (("Wine", "wine"), ("Waydroid", "waydroid"), ("Flatpak", "flatpak"),
                                   ("GDebi", "gdebi-gtk")):
             group.add(row(title, "Available" if shutil.which(executable) else "Unavailable"))

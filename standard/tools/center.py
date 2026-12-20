@@ -6,10 +6,6 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ACTIONS = {
-    "apps": ("App Center", {
-        "Install or run a local file…": [sys.executable, str(HERE / "fusion.py")],
-        "Browse software and manage installed apps": ["gnome-software"],
-    }),
     "hardware": ("Hardware Center", {
         "Diagnose Wi-Fi and RTL8192FU": [sys.executable, str(HERE / "inspect_alpha.py"), "wifi"],
         "Inspect disks (read only)": [sys.executable, str(HERE / "inspect_alpha.py"), "disks"],
@@ -108,6 +104,8 @@ def window(kind):
 if __name__ == "__main__":
     if not os.geteuid():
         sys.exit("Sign in as a desktop user.")
+    if sys.argv[1:] == ["apps"]:
+        os.execlp("gtk-launch", "gtk-launch", "org.alpha.Store")
     win = window(sys.argv[1])
     from gi.repository import Gtk
     win.show_all()

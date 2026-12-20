@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Store
+Comment=Find, install, update and manage applications
+Exec=/usr/bin/python3 -B /usr/lib/alpha-native/store.py
+TryExec=/usr/bin/python3
+Icon=system-software-install
+Terminal=false
+StartupNotify=true
+Categories=Settings;PackageManager;
+Keywords=App Center;Software;Flatpak;Flathub;Fusion;
