@@ -2,6 +2,35 @@
 
 ## Current phase
 
+Phase 13 integrates native ALPHA Files with the Standard desktop. The desktop
+launcher uses the original ALPHA folder icon. The ALPHA Island GNOME Shell
+extension binds Super+E. The Files menu can switch the GNOME folder handler for
+the current account and restore the previous file manager. The image keeps its
+existing default, with Nemo or Nautilus available as fallback.
+
+- ALPHA Search opens folders and reveals matching files in Files. ALPHA Connect
+  hands a selected local file to a paired GSConnect device after confirmation.
+  ALPHA Shield opens the unlocked gocryptfs Secure Folder in Files. ALPHA Themes
+  controls the Files accent, while Files follows GNOME light and dark settings
+  when its appearance is set to System.
+- ALPHA Fusion registers EXE, MSI, APK, DEB, AppImage, Flatpak, and Flatpakref.
+  Its review displays the local source, size, runtime, unverified signature
+  status, and execution or installation implications. It requires confirmation
+  and rejects a file that changes while the review is open.
+- Built `alpha-files` (amd64) and `alpha-fusion` (all) as Debian packages.
+  All 34 checks in `bash standard/test.sh`, 16 Rust unit tests, six standalone GTK smokes, the
+  Quick Share expiry test, the cross-filesystem move and Trash test, and both
+  repository GTK smokes passed on Ubuntu 24.04. The packaged GNOME/GIO profile
+  resolved all seven installer formats to Fusion, opened each review, and
+  cancelled without running an installer. It also tested the packaged Files
+  launcher, switching the `inode/directory` association in a temporary profile,
+  revealing a real ALPHA Search result, writing the Files accent from ALPHA
+  Themes, and Shield's locked state.
+- A live GNOME Wayland shortcut, paired-phone transfer, gocryptfs mount and
+  lock cycle, and full installer runtime sessions still need verification.
+
+## Previous checkpoints
+
 Phase 12 adds Smart Search, Duplicate Finder, Storage Analyzer, Integrated
 Terminal, Smart Rename, and Quick Share to
 [standalone ALPHA Files](native-apps/files/README.md).
@@ -40,7 +69,7 @@ server enabled, and all 32 tests in `bash standard/test.sh` passed. The next
 setup check is to open a new Codespace and confirm the Context Mode hook
 runs on a Codex tool call.
 
-## Previous checkpoints
+## Earlier checkpoints
 
 Phase 11 adds ALPHA Peek and ALPHA Drop to
 [standalone ALPHA Files](native-apps/files/README.md). Space opens a read-only
@@ -210,8 +239,10 @@ motion.
 
 ## Next task
 
-Validate native Files under GNOME Wayland on ALPHA OS with 4 GB RAM. Profile
-large duplicate and storage scans and try Quick Share from a second device
+Validate Super+E, file associations, phone sending, the Shield mount and lock
+cycle, and Fusion runtime installs under GNOME Wayland on ALPHA OS with 4 GB
+RAM. Confirm the existing manager can be restored before wider default rollout.
+Profile large duplicate and storage scans and try Quick Share from a second device
 using its camera and browser. Check physical USB mount and eject, Windows NTFS access, removable-drive
 interruptions, ALPHA Island integration, Peek media playback, and ALPHA Files
 clipboard and Drop drag-and-drop interoperability with the existing file manager.

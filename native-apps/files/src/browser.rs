@@ -528,6 +528,16 @@ impl Browser {
         }
     }
 
+    pub fn select_file(&self, file: &gio::File) {
+        self.reset_search();
+        self.selection.unselect_all();
+        self.focus_view();
+        self.restore_selection.replace(HashSet::from([file.uri()]));
+        if self.job.borrow().is_none() {
+            self.reselect();
+        }
+    }
+
     pub fn mount_removed(&self, root: &gio::File) {
         let location = self.location();
         let Location::Folder(folder) = &location else {
@@ -719,7 +729,7 @@ impl Browser {
             Location::Folder(file) if self.available.get() => {
                 let virtual_folder =
                     matches!(file.uri_scheme().as_deref(), Some("recent" | "trash"));
-                (!virtual_folder).then_some(file)
+                (!virtual_folder && !crate::desktop::shield_path(&file)).then_some(file)
             }
             Location::Favorites => {
                 let items = self.selected();
@@ -770,6 +780,15 @@ impl Browser {
         let item = entry(&item);
         if item.directory {
             self.visit(Location::Folder(item.file.clone()));
+        } else if item
+            .file
+            .path()
+            .or_else(|| item.file.basename())
+            .is_some_and(|path| crate::desktop::reviewable(&path))
+        {
+            if let Err(error) = crate::desktop::review(&item.file) {
+                self.show_error(error);
+            }
         } else {
             let weak = Rc::downgrade(self);
             let location = self.location();

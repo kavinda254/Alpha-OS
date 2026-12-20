@@ -148,9 +148,10 @@ impl Preferences {
 }
 
 pub fn persistable(file: &gio::File) -> bool {
-    glib::Uri::parse(&file.uri(), glib::UriFlags::HAS_PASSWORD).is_ok_and(|uri| {
-        uri.password().is_none() && uri.query().is_none() && uri.fragment().is_none()
-    })
+    !crate::desktop::shield_path(file)
+        && glib::Uri::parse(&file.uri(), glib::UriFlags::HAS_PASSWORD).is_ok_and(|uri| {
+            uri.password().is_none() && uri.query().is_none() && uri.fragment().is_none()
+        })
 }
 
 fn encode(location: &Location) -> Option<String> {

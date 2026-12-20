@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Files
+GenericName=File Manager
+Comment=Browse and manage folders and files
+Exec=alpha-files %U
+TryExec=alpha-files
+Icon=org.alpha.Files.Native
+Terminal=false
+StartupNotify=true
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=Files;Folders;Storage;

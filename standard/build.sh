@@ -13,6 +13,8 @@ iso=alpha-os-standard-installer-amd64.iso
 out=ALPHA-OS-Standard-2.0-amd64.iso
 mkdir ../result tree
 bash ../native-apps/packaging/build.sh ../result/alpha-native-apps.deb
+CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" bash ../native-apps/files/packaging/build.sh ../result/alpha-files.deb
+bash ../standard/packaging/build-fusion.sh ../result/alpha-fusion.deb
 bash ../standard/installer/compile.sh "$PWD/libalphaprogress.so"
 [[ ! -e "$iso" ]]
 unrar e -idq -o- *.part1.rar "$iso"
@@ -24,7 +26,7 @@ for path in alpha/installed casper/filesystem; do
   [[ ! -e root ]]
   sudo unsquashfs -no-progress -d root "$image"
   if [[ $path == alpha/* ]]; then
-    sudo install -m644 ../result/alpha-native-apps.deb root/tmp/alpha-native-apps.deb
+    sudo install -m644 ../result/{alpha-native-apps,alpha-files,alpha-fusion}.deb -t root/tmp/
     sudo bash ../standard/runtimes.sh root ../result | tee ../result/runtimes.log
     sudo bash ../standard/android.sh root
   else

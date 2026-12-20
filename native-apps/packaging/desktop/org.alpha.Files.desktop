@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ALPHA Files
+Name=ALPHA Files (Classic)
 Exec=/usr/bin/python3 -B /usr/lib/alpha-native/files.py
 Icon=org.alpha.Files
 Terminal=false

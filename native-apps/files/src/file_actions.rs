@@ -45,6 +45,12 @@ enum Command {
     Duplicates,
     Storage,
     QuickShare,
+    Phone,
+    Shield,
+    Themes,
+    Fusion,
+    DefaultManager,
+    ExistingManager,
 }
 
 const COMMANDS: &[(Command, &str, &str, &str)] = &[
@@ -116,6 +122,32 @@ const COMMANDS: &[(Command, &str, &str, &str)] = &[
     (Command::Duplicates, "duplicates", "Duplicate Finder…", ""),
     (Command::Storage, "storage", "Storage Analyzer…", ""),
     (Command::QuickShare, "quick-share", "Quick Share…", ""),
+    (
+        Command::Phone,
+        "phone",
+        "Send to Phone with ALPHA Connect…",
+        "",
+    ),
+    (
+        Command::Shield,
+        "shield",
+        "Secure Folder in ALPHA Shield…",
+        "",
+    ),
+    (Command::Themes, "alpha-themes", "ALPHA Themes…", ""),
+    (Command::Fusion, "fusion", "Review with ALPHA Fusion…", ""),
+    (
+        Command::DefaultManager,
+        "default-manager",
+        "Default File Manager…",
+        "",
+    ),
+    (
+        Command::ExistingManager,
+        "existing-manager",
+        "Open Folder in Existing File Manager",
+        "",
+    ),
 ];
 
 pub fn menu() -> gio::Menu {
@@ -336,12 +368,26 @@ pub fn update(files: &Files) {
             Command::Terminal => local,
             Command::IntegratedTerminal => local || files.file_ui.terminal.is_open(),
             Command::Duplicates | Command::Storage => local,
-            Command::QuickShare => {
+            Command::QuickShare | Command::Phone => {
                 local
                     && count == 1
                     && browser
                         .as_ref()
                         .is_some_and(|view| view.has_selected_regular_file())
+            }
+            Command::Shield | Command::Themes | Command::DefaultManager => true,
+            Command::ExistingManager => local,
+            Command::Fusion => {
+                local
+                    && count == 1
+                    && browser.as_ref().is_some_and(|view| {
+                        view.has_selected_regular_file()
+                            && view
+                                .selected()
+                                .first()
+                                .and_then(|item| item.file.path())
+                                .is_some_and(|path| crate::desktop::reviewable(&path))
+                    })
             }
             Command::Cut | Command::Move => local && count > 0,
             Command::Trash => local && count > 0 && can_change_files,
@@ -352,10 +398,9 @@ pub fn update(files: &Files) {
             Command::FolderLabel => {
                 count == 1
                     && browser.as_ref().is_some_and(|browser| {
-                        browser
-                            .selected()
-                            .first()
-                            .is_some_and(|item| item.directory)
+                        browser.selected().first().is_some_and(|item| {
+                            item.directory && !crate::desktop::shield_path(&item.file)
+                        })
                     })
             }
             Command::Compress => local && count > 0 && can_change_files,
@@ -581,7 +626,13 @@ fn run(files: &Rc<Files>, command: Command) {
         }
         Command::OpenWith => {
             if let Some(item) = items.into_iter().next() {
-                open_with(&window, &item.file, files);
+                if item.file.basename().is_some_and(|path| crate::desktop::reviewable(&path)) {
+                    if let Err(error) = crate::desktop::review(&item.file) {
+                        files.file_ui.message(&error);
+                    }
+                } else {
+                    open_with(&window, &item.file, files);
+                }
             }
         }
         Command::Terminal => {
@@ -623,6 +674,32 @@ fn run(files: &Rc<Files>, command: Command) {
         Command::QuickShare => {
             if let [item] = items.as_slice() {
                 crate::share::open(&window, item.clone());
+            }
+        }
+        Command::Phone
+        | Command::Shield
+        | Command::Themes
+        | Command::Fusion
+        | Command::ExistingManager
+        | Command::DefaultManager => {
+            let result = match command {
+                Command::Phone => items.first().map(crate::desktop::send_phone),
+                Command::Shield => {
+                    Some(crate::desktop::launch("alpha-standard-shield.desktop", &[]))
+                }
+                Command::Themes => {
+                    Some(crate::desktop::launch("alpha-standard-themes.desktop", &[]))
+                }
+                Command::Fusion => items.first().map(|item| crate::desktop::review(&item.file)),
+                Command::ExistingManager => destination.map(crate::desktop::open_fallback),
+                Command::DefaultManager => {
+                    crate::desktop::default_dialog(files);
+                    None
+                }
+                _ => unreachable!(),
+            };
+            if let Some(Err(error)) = result {
+                files.file_ui.message(&error);
             }
         }
         Command::SelectAll => {
@@ -1333,9 +1410,10 @@ fn open_with(window: &adw::ApplicationWindow, file: &gio::File, files: &Rc<Files
             if let Some(app) = apps.get(choices.selected() as usize) {
                 let context = gtk::prelude::WidgetExt::display(dialog).app_launch_context();
                 match app.launch(std::slice::from_ref(&file), Some(&context)) {
-                    Ok(()) => {
+                    Ok(()) if crate::preferences::persistable(&file) => {
                         gtk::RecentManager::default().add_item(&file.uri());
                     }
+                    Ok(()) => {}
                     Err(error) => {
                         if let Some(files) = weak.upgrade() {
                             files

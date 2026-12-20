@@ -1,6 +1,9 @@
 <schemalist>
   <schema id="org.alpha.desktop" path="/org/alpha/desktop/">
     <key name="search" type="as"><default>['&lt;Alt&gt;space']</default></key>
+    <key name="open-files" type="as"><default>['&lt;Super&gt;e']</default></key>
+    <key name="files-accent" type="s"><default>'electric'</default></key>
+    <key name="files-fallback" type="s"><default>''</default></key>
     <key name="spaces" type="s"><default>'{}'</default></key>
     <key name="baseline" type="s"><default>''</default></key>
     <key name="progress" type="s"><default>''</default></key>

@@ -107,7 +107,27 @@ export default class Island extends Extension {
             });
         Main.wm.addKeybinding('search', this.settings, Meta.KeyBindingFlags.NONE,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => launch('Search'));
+        Main.wm.addKeybinding('open-files', this.settings, Meta.KeyBindingFlags.NONE,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.launchFiles());
         this.switchSpace();
+    }
+
+    launchFiles() {
+        const home = Gio.File.new_for_path(GLib.get_home_dir());
+        const preferred = Gio.AppInfo.get_default_for_type('inode/directory', false);
+        const fallback = this.settings.get_string('files-fallback');
+        const candidates = [Gio.DesktopAppInfo.new(`${filesId}.desktop`), preferred,
+            fallback ? Gio.DesktopAppInfo.new(fallback) : null,
+            Gio.DesktopAppInfo.new('nemo.desktop'), Gio.DesktopAppInfo.new('org.gnome.Nautilus.desktop')];
+        for (const app of candidates) {
+            try {
+                if (app?.launch([home], global.create_app_launch_context(0, -1)))
+                    return;
+            } catch (error) {
+                console.warn(error.message);
+            }
+        }
+        Main.notify('ALPHA Files', 'A file manager could not be started.');
     }
 
     profile() {
@@ -230,6 +250,7 @@ export default class Island extends Extension {
 
     disable() {
         Main.wm.removeKeybinding('search');
+        Main.wm.removeKeybinding('open-files');
         this.stopFilesWatch();
         this.unpinMonitors();
         this.cancel?.cancel();

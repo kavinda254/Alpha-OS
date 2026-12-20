@@ -35,21 +35,25 @@ def calculate(query):
         return None
 
 
-def files(root, query, limit=6000):
+def files(root, query, limit=6000, *, folders=False, excluded=None):
     """Never index hidden data or follow links. No background indexer."""
     if len(query) < 2:
         return
+    query = query.casefold()
     seen = 0
     for folder, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
-        seen += len(dirs)
-        for name in names:
+        here = Path(folder)
+        dirs[:] = [name for name in dirs if not name.startswith(".") and name != "node_modules"
+                   and here/name != excluded and not (here/name).is_symlink()]
+        if not folders:
+            seen += len(dirs)
+        for name in (*dirs, *names) if folders else names:
             seen += 1
             if seen > limit:
                 return
-            if not name.startswith(".") and query.casefold() in name.casefold():
+            if not name.startswith(".") and query in name.casefold():
                 path = Path(folder)/name
-                if not path.is_symlink() and path.is_file():
+                if not path.is_symlink() and (path.is_file() or folders and path.is_dir()):
                     yield path
 
 

@@ -1,4 +1,5 @@
 mod browser;
+mod desktop;
 mod file_actions;
 mod locations;
 mod model;
@@ -34,17 +35,69 @@ const APP_ID: &str = "org.alpha.Files.Native";
 const ICON_SIZES: [f64; 4] = [32.0, 48.0, 64.0, 96.0];
 
 fn main() -> glib::ExitCode {
-    let app = adw::Application::new(Some(APP_ID), gio::ApplicationFlags::empty());
+    let app = adw::Application::new(
+        Some(APP_ID),
+        gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE,
+    );
+    app.add_main_option(
+        "select",
+        glib::Char::from(b's'),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Show the parent folder and select the supplied file",
+        None,
+    );
+    let state = Rc::new(RefCell::new(std::rc::Weak::<Files>::new()));
     app.connect_startup(|_| initialize());
-    app.connect_activate(|app| {
-        if let Some(window) = app.active_window() {
-            window.present();
-        } else {
-            let (window, _) = build(app);
-            window.present();
+    let activated = state.clone();
+    app.connect_activate(move |app| {
+        running_files(app, &activated);
+    });
+    let opened = state.clone();
+    app.connect_open(move |app, paths, _| {
+        let files = running_files(app, &opened);
+        for path in paths {
+            files.show_location(path.clone(), None);
         }
     });
+    app.connect_command_line(move |app, command| {
+        let select = command.options_dict().contains("select");
+        let paths = command.arguments();
+        if paths.len() < 2 {
+            app.activate();
+            return 0;
+        }
+        let files = running_files(app, &state);
+        for arg in &paths[1..] {
+            let file = command.create_file_for_arg(arg);
+            if select {
+                if let Some(parent) = file.parent() {
+                    files.show_location(parent, Some(&file));
+                }
+            } else {
+                files.show_location(file, None);
+            }
+        }
+        0
+    });
     app.run()
+}
+
+fn running_files(app: &adw::Application, state: &RefCell<std::rc::Weak<Files>>) -> Rc<Files> {
+    if let Some(files) = state
+        .borrow()
+        .upgrade()
+        .filter(|files| files.file_ui.parent().is_some())
+    {
+        if let Some(window) = files.file_ui.parent() {
+            window.present();
+        }
+        return files;
+    }
+    let (window, files) = build(app);
+    state.replace(Rc::downgrade(&files));
+    window.present();
+    files
 }
 
 fn initialize() {
@@ -233,6 +286,19 @@ impl Files {
         browser
     }
 
+    fn show_location(self: &Rc<Self>, folder: gio::File, select: Option<&gio::File>) {
+        let location = Location::Folder(folder);
+        if self
+            .active()
+            .is_none_or(|browser| browser.location() != location)
+        {
+            self.new_tab(location);
+        }
+        if let (Some(browser), Some(file)) = (self.active(), select) {
+            browser.select_file(file);
+        }
+    }
+
     fn new_tab(self: &Rc<Self>, location: Location) {
         self.open_tab(
             TabState {
@@ -376,6 +442,8 @@ fn style_pane(browser: &Browser, active: bool) {
 fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
     let shell = ui::AppWindow::new(app, "ALPHA Files");
     shell.window.set_widget_name("alpha-files");
+    shell.window.set_icon_name(Some(APP_ID));
+    desktop::sync_accent(&shell.window);
     let places = locations::sidebar();
     let sidebar = shell.navigation();
     sidebar.set_selection_mode(gtk::SelectionMode::Single);
@@ -443,6 +511,9 @@ fn build(app: &adw::Application) -> (adw::ApplicationWindow, Rc<Files>) {
     if let Some(control) = file_actions::island_setting() {
         settings.append(&control);
     }
+    let themes = ui::button("ALPHA Themes…", false);
+    themes.set_action_name(Some("win.file-alpha-themes"));
+    settings.append(&themes);
     let customize = ui::button("Customize Sidebar…", false);
     settings.append(&customize);
     let connect = ui::button("Connect to Server…", false);

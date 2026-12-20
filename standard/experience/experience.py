@@ -11,6 +11,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk, Gdk
 from engine import calculate, files, transfer
+from files_bridge import open_folder, open_result, phone_devices, regular_stamp, send_phone
+import vault
 
 PAGES = ("Island", "Motion", "Spaces", "Connect", "Shield", "Recovery", "Search", "Themes")
 GS = "gsconnect@andyholmes.github.io"
@@ -64,7 +66,7 @@ def label(text, style="note"):
 
 
 class Desktop(Gtk.Window):
-    def __init__(self, page):
+    def __init__(self, page, selected=None):
         super().__init__(title="ALPHA " + page, default_width=560)
         self.get_style_context().add_class("alpha")
         self.options = setting("org.alpha.desktop")
@@ -75,7 +77,10 @@ class Desktop(Gtk.Window):
         self.status = label("")
         self.status.set_selectable(True)
         self.connect("key-press-event", self.key)
-        getattr(self, "phone" if page == "Connect" else page.lower())()
+        if page == "Connect":
+            self.phone(selected)
+        else:
+            getattr(self, page.lower())()
         self.body.add(self.status)
 
     def key(self, widget, event):
@@ -89,6 +94,17 @@ class Desktop(Gtk.Window):
             fn()
         except Exception as exc:
             self.status.set_text(str(exc)[:450])
+
+    def background(self, operation, finished, failed=None):
+        def work():
+            try:
+                result = operation()
+            except Exception as exc:
+                error = str(exc)[:450]
+                GLib.idle_add(failed or self.status.set_text, error)
+            else:
+                GLib.idle_add(finished, result)
+        threading.Thread(target=work, daemon=True).start()
 
     def button(self, name, fn, box=None):
         button = Gtk.Button(label=name)
@@ -263,15 +279,76 @@ class Desktop(Gtk.Window):
         toggle_extension(GS, True)
         self.command(["gnome-extensions", "prefs", GS])
 
-    def phone(self):
+    def phone(self, selected=None):
         self.body.add(label("Pair with KDE Connect on the same trusted network. Enable only the permissions you want on each device."))
         self.button("Enable GSConnect and pair a phone…", self.connect_phone)
         self.body.add(label("Use the paired device’s plugin settings for notification sync, clipboard sharing, media and remote input."))
         self.button("Device and plugin settings…", lambda: self.command(["gnome-extensions", "prefs", GS]))
-        self.button("Open Files to share via the context menu", lambda: self.command(["nautilus", str(Path.home())]))
+        self.button("Open ALPHA Files", lambda: open_folder(Path.home()))
         self.button("Disable phone integration", lambda: toggle_extension(GS, False))
+        if selected is not None:
+            self.phone_share(Path(selected))
+
+    def phone_share(self, file):
+        self.body.add(label("Send " + file.name))
+        devices = Gtk.ComboBoxText()
+        self.body.add(devices)
+        available = None
+
+        def send():
+            index = devices.get_active()
+            if available is None or index < 0:
+                return
+            session, owner, choices = available
+            name, target = choices[index]
+            prompt = Gtk.MessageDialog(transient_for=self, modal=True,
+                                       buttons=Gtk.ButtonsType.CANCEL,
+                                       text=f"Send {file.name} to {name}?")
+            prompt.add_button("Send File", Gtk.ResponseType.OK)
+            prompt.set_default_response(Gtk.ResponseType.CANCEL)
+            accepted = prompt.run() == Gtk.ResponseType.OK
+            prompt.destroy()
+            if accepted:
+                send_button.set_sensitive(False)
+                def done(message):
+                    self.status.set_text(message)
+                    send_button.set_sensitive(True)
+                self.background(lambda: send_phone(session, owner, target, file, stamp),
+                                lambda _: done("File handed to GSConnect."), done)
+
+        send_button = self.button("Send to Selected Device…", send)
+        devices.connect("changed", lambda *_: send_button.set_sensitive(devices.get_active() >= 0))
+
+        def discover():
+            nonlocal available, stamp
+            available = None
+            devices.remove_all()
+            send_button.set_sensitive(False)
+            stamp = regular_stamp(file)
+            refresh.set_sensitive(False)
+            self.status.set_text("Finding paired devices…")
+
+            def found(result):
+                nonlocal available
+                available = result
+                for name, _ in result[2]:
+                    devices.append_text(name)
+                refresh.set_sensitive(True)
+                self.status.set_text("Choose a paired device." if result[2] else
+                                     "No paired devices with file sharing are connected.")
+
+            def unavailable(_):
+                refresh.set_sensitive(True)
+                self.status.set_text("GSConnect is unavailable. Enable it and pair a phone, then refresh.")
+
+            self.background(phone_devices, found, unavailable)
+
+        stamp = None
+        refresh = self.button("Refresh Paired Devices", discover)
+        self.invoke(discover)
 
     def shield(self):
+        self.secure_folder()
         self.body.add(label("Privacy  ·  changes apply to this account"))
         for title, key in (("Disable camera", "disable-camera"), ("Disable microphone", "disable-microphone"),
                            ("Remember recent files", "remember-recent-files")):
@@ -297,6 +374,79 @@ class Desktop(Gtk.Window):
                            "disable": "Disable firewall protection?"}.get(action)
                 self.button(action.title(), lambda a=args, w=warning: self.command(a, w), row)
 
+    def secure_folder(self):
+        _, encrypted, folder = vault.locations()
+        self.body.add(label("Secure Folder"))
+        summary = label("")
+        self.body.add(summary)
+        row = self.row()
+        busy = False
+
+        def refresh():
+            unlocked = vault.mounted(folder)
+            summary.set_text("Unlocked. Close files before locking." if unlocked else
+                             "Locked. Unlock with your Shield passphrase.")
+            unlock.set_sensitive(not unlocked and not busy)
+            browse.set_sensitive(unlocked and not busy)
+            lock.set_sensitive(unlocked and not busy)
+
+        def perform(operation, password=""):
+            nonlocal busy
+            busy = True
+            refresh()
+
+            def done(message):
+                nonlocal busy
+                busy = False
+                self.status.set_text(message)
+                refresh()
+
+            def failure(error):
+                done(error if operation == "unlock" else
+                     "Could not lock. Close files and terminals using this folder, then try again.")
+
+            self.background(lambda: vault.action(operation, password),
+                            lambda _: done("Secure Folder " + ("locked." if operation == "lock" else "unlocked.")),
+                            failure)
+
+        def ask():
+            create = not (encrypted/"gocryptfs.conf").is_file()
+            dialog = Gtk.Dialog(title="Create Secure Folder" if create else "Unlock Secure Folder",
+                                transient_for=self, modal=True)
+            dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            dialog.add_button("Create and Unlock" if create else "Unlock", Gtk.ResponseType.OK)
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+            fields = dialog.get_content_area()
+            entry = Gtk.Entry(placeholder_text="Passphrase", visibility=False)
+            fields.add(entry)
+            repeat = Gtk.Entry(placeholder_text="Repeat passphrase", visibility=False)
+            if create:
+                fields.add(label("Keep your passphrase. Shield cannot recover it."))
+                fields.add(repeat)
+            fields.show_all()
+            accepted = dialog.run() == Gtk.ResponseType.OK
+            password = entry.get_text()
+            matches = not create or password == repeat.get_text()
+            entry.set_text("")
+            repeat.set_text("")
+            dialog.destroy()
+            if accepted:
+                if not matches:
+                    raise ValueError("The passphrases do not match.")
+                perform("unlock", password)
+
+        def browse_unlocked():
+            if not vault.mounted(folder):
+                refresh()
+                raise ValueError("Unlock the Secure Folder first.")
+            open_folder(folder)
+
+        unlock = self.button("Unlock…", ask, row)
+        browse = self.button("Open in Files", browse_unlocked, row)
+        lock = self.button("Lock", lambda: perform("lock"), row)
+        self.connect("delete-event", lambda *_: busy)
+        refresh()
+
     def recovery(self):
         self.body.add(label("System snapshots  ·  Timeshift"))
         self.button("Create or restore a system snapshot…", lambda: self.command(["timeshift-launcher"]))
@@ -315,7 +465,7 @@ class Desktop(Gtk.Window):
         self.body.add(results)
         commands = {"Settings": ["gnome-control-center"], "Lock screen": ["loginctl", "lock-session"],
                     "Log out…": ["gnome-session-quit", "--logout"], "Power off…": ["gnome-session-quit", "--power-off"],
-                    "Home folder": ["nautilus", str(Path.home())]}
+                    "Home folder": None}
         apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]
         self.pending = 0
         self.generation = 0
@@ -326,9 +476,20 @@ class Desktop(Gtk.Window):
                 button.show()
 
         def append_files(paths, generation):
-            if generation == self.generation:
-                for path in paths:
-                    add("File   /   "+path.name, lambda p=path: self.command(["xdg-open", str(p)]))
+            if generation != self.generation:
+                return
+            for path in paths:
+                if path.is_dir():
+                    add("Folder  /  "+path.name, lambda p=path: open_folder(p))
+                elif len(results.get_children()) < 7:
+                    row = Gtk.Box(spacing=6)
+                    open_file = Gtk.Button(label=("File  /  "+path.name)[:58], hexpand=True)
+                    open_file.connect("clicked", lambda _, p=path: self.invoke(
+                        lambda: open_result(p)))
+                    row.pack_start(open_file, True, True, 0)
+                    self.button("Show in Files", lambda p=path: open_folder(p.parent, p), row)
+                    results.add(row)
+                    row.show_all()
 
         def refresh():
             self.pending = 0
@@ -340,14 +501,14 @@ class Desktop(Gtk.Window):
                 add("Copy result   /   "+str(value), lambda: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(str(value), -1))
             for name, args in commands.items():
                 if term in name.casefold():
-                    add(name, lambda a=args: self.command(a))
+                    add(name, lambda a=args: self.command(a) if a else open_folder(Path.home()))
             for app in apps:
                 if term and term in app.get_name().casefold():
                     add("App   /   "+app.get_name(), lambda a=app: a.launch([], None))
             if len(term) >= 2 and len(results.get_children()) < 7:
                 from itertools import islice
                 def scan(generation):
-                    paths = list(islice(files(Path.home(), term), 7))
+                    paths = list(islice(files(Path.home(), term, folders=True, excluded=vault.locations()[0]), 7))
                     GLib.idle_add(append_files, paths, generation)
                 threading.Thread(target=scan, args=(self.generation,), daemon=True).start()
 
@@ -359,7 +520,8 @@ class Desktop(Gtk.Window):
 
         def activate(*_):
             if not self.pending and results.get_children():
-                results.get_children()[0].clicked()
+                first = results.get_children()[0]
+                (first.get_children()[0] if isinstance(first, Gtk.Box) else first).clicked()
         query.connect("changed", changed)
         query.connect("activate", activate)
         self.query = query
@@ -367,9 +529,24 @@ class Desktop(Gtk.Window):
         query.grab_focus()
 
     def themes(self):
-        self.body.add(label("Desktop layout  ·  apply immediately"))
-        panel = setting("org.gnome.shell.extensions.dash-to-panel")
+        panel_schema = "org.gnome.shell.extensions.dash-to-panel"
+        if Gio.SettingsSchemaSource.get_default().lookup(panel_schema, True):
+            self.desktop_layouts(setting(panel_schema))
         interface = setting("org.gnome.desktop.interface")
+        self.body.add(label("Appearance"))
+        row = self.row()
+        self.button("Light", lambda: interface.set_string("color-scheme", "default"), row)
+        self.button("Dark", lambda: interface.set_string("color-scheme", "prefer-dark"), row)
+        self.button("Wallpaper…", lambda: self.command(["gnome-control-center", "background"]), row)
+        self.body.add(label("ALPHA Files accent"))
+        accent = Gtk.ComboBoxText()
+        for key, title in (("electric", "Electric"), ("royal", "Royal"), ("cyan", "Cyan")):
+            accent.append(key, title)
+        self.options.bind("files-accent", accent, "active-id", Gio.SettingsBindFlags.DEFAULT)
+        self.body.add(accent)
+
+    def desktop_layouts(self, panel):
+        self.body.add(label("Desktop layout  ·  apply immediately"))
         layouts = {"Original": (52, 100, 0, 0, "BOTTOM"),
                    "Classic": (40, 100, 0, 0, "TOP"),
                    "Floating": (54, 82, 9, 18, "BOTTOM"),
@@ -395,11 +572,6 @@ class Desktop(Gtk.Window):
             self.status.set_text(name+"  ·  "+str(layouts[name][0])+" px panel on the first screen")
         for name in layouts:
             buttons[name] = self.button(name, lambda n=name: apply(n))
-        self.body.add(label("Appearance"))
-        row = self.row()
-        self.button("Light", lambda: interface.set_string("color-scheme", "default"), row)
-        self.button("Dark", lambda: interface.set_string("color-scheme", "prefer-dark"), row)
-        self.button("Wallpaper…", lambda: self.command(["gnome-control-center", "background"]), row)
 
 
 def style():
@@ -417,7 +589,7 @@ if __name__ == "__main__":
             subprocess.run(["zenity", "--info", "--no-markup", "--text", str(exc)])
     elif page in PAGES:
         style()
-        win = Desktop(page)
+        win = Desktop(page, sys.argv[2] if page == "Connect" and len(sys.argv) == 3 else None)
         win.connect("destroy", Gtk.main_quit)
         win.show_all()
         Gtk.main()

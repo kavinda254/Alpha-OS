@@ -42,6 +42,26 @@ class Tools(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             fusion.launch(self.file("apk"), None, None, lambda _: None)
 
+    def test_confirmation_is_required(self):
+        run = Mock()
+        with self.assertRaisesRegex(ValueError, "confirmation"):
+            fusion.launch(self.file("AppImage"), None, run, bool)
+        run.assert_not_called()
+
+    def test_changed_installer_requires_another_review(self):
+        run = Mock()
+        path = self.file("AppImage")
+
+        def replace_and_accept(*_):
+            replacement = self.root / "replacement"
+            replacement.write_bytes(b"different installer")
+            replacement.replace(path)
+            return True
+
+        with self.assertRaisesRegex(ValueError, "changed during review"):
+            fusion.launch(path, replace_and_accept, run, bool)
+        run.assert_not_called()
+
     def test_reject(self):
         with self.assertRaises(ValueError):
             fusion.plan(self.file("exe.sh"))

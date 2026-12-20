@@ -70,23 +70,34 @@ def launch(file, confirm, run=subprocess.run, which=shutil.which):
     if not os.geteuid():
         raise PermissionError("Run Fusion as your desktop user.")
     label, tools, args, env = plan(file)
+
+    def snapshot():
+        details = Path(args[-1]).stat(follow_symlinks=False)
+        return (details.st_dev, details.st_ino, details.st_size,
+                details.st_mtime_ns, details.st_ctime_ns)
+
+    reviewed = snapshot()
     missing = [tool for tool in tools if not which(tool)]
-    if missing and confirm is None:
-        raise RuntimeError("Missing runtime: " + missing[0])
+    if confirm is None:
+        if missing:
+            raise RuntimeError("Missing runtime: " + missing[0])
+        raise ValueError("Review and confirmation are required.")
 
     warning = {
-        "AppImage": "Grant owner execute permission if needed and run this application.",
+        "AppImage": "Grants owner execute permission if needed. The application can access files available to your account.",
         "Flatpak bundle": "Installs for this user. Missing runtimes may require a trusted remote.",
         "Waydroid": "Initializes Android if needed and starts Waydroid. ARM-only apps may fail.",
         "GDebi": "Package scripts can run as administrator.",
         "Flatpak reference": "May add a software source and download dependencies.",
-    }.get(label, "Compatibility varies. This is not a security sandbox.")
+    }.get(label, "Wine uses a separate prefix. The application can access files available to your account.")
     if missing:
         warning += "\nMissing runtime: " + missing[0]
     if not confirm(label, args[-1], warning):
         return False
     if missing:
         raise RuntimeError("Missing runtime: " + missing[0])
+    if snapshot() != reviewed or Path(file).resolve(strict=True) != Path(args[-1]):
+        raise ValueError("The installer changed during review. Open it again to review the current file.")
     if label == "AppImage" and not os.access(args[0], os.X_OK):
         path = Path(args[0])
         path.chmod((path.stat().st_mode & 0o777) | 0o100)
@@ -109,11 +120,12 @@ def main():
     from gi.repository import Gtk, GLib
 
     def dialog(title, body, ask=False):
-        box = Gtk.MessageDialog(text=title, message_type=Gtk.MessageType.WARNING,
+        box = Gtk.MessageDialog(title=title, text=title, message_type=Gtk.MessageType.WARNING,
                                 buttons=Gtk.ButtonsType.CANCEL if ask else Gtk.ButtonsType.CLOSE)
         box.format_secondary_text(body)
         if ask:
-            box.add_button("Install or run", Gtk.ResponseType.OK)
+            if ask != "missing":
+                box.add_button(ask, Gtk.ResponseType.OK)
             box.set_default_response(Gtk.ResponseType.CANCEL)
         result = box.run()
         box.destroy()
@@ -137,7 +149,9 @@ def main():
             "ALPHA Fusion · " + Path(path).name,
             f"{Path(path).suffix.upper()}   ·   {GLib.format_size(Path(path).stat().st_size)}   ·   {label}\n"
             + "Local source   " + repr(path) + "\nSignature   Unverified\n\n" + note +
-            "\nContinue only if you trust the source.", True))
+            "\nContinue only if you trust the source.",
+            "missing" if "Missing runtime:" in note else
+            ("Run Application" if label in ("Wine", "AppImage") else "Install")))
         if completed and Path(file).suffix.lower().startswith(".flatpak"):
             dialog("Flatpak installation completed", "Open the application from the GNOME app grid.")
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:

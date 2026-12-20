@@ -22,6 +22,9 @@ for page in Island Motion Spaces Connect Shield Recovery Search Themes; do
   unsquashfs -cat verify.sq "usr/share/applications/alpha-standard-${page,,}.desktop" | grep -Fx "Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py $page"
 done
 unsquashfs -ls verify.sq > files.txt
+for file in usr/bin/alpha-files usr/bin/alpha-fusion usr/share/applications/org.alpha.Files.Native.desktop usr/share/icons/hicolor/256x256/apps/org.alpha.Files.Native.png; do
+  unsquashfs -ls verify.sq "$file" | grep -Fx "squashfs-root/$file"
+done
 for file in usr/bin/{timeshift-launcher,deja-dup,pkexec,flatpak,grub-script-check,gnome-extensions} usr/sbin/update-grub usr/share/gnome-shell/extensions/{alpha-motion@alpha-os/{extension,welcome},gsconnect@andyholmes.github.io/extension,dash-to-panel@jderose9.github.com/extension}.js; do
   grep -Fx "squashfs-root/$file" files.txt
 done

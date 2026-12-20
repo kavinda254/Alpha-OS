@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Fusion
+Comment=Review and open local application installers
+Exec=alpha-fusion %f
+TryExec=alpha-fusion
+Icon=application-x-executable
+Terminal=false
+StartupNotify=true
+Categories=System;
+MimeType=application/x-msdownload;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/vnd.android.package-archive;application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-iso9660-appimage;application/vnd.flatpak;application/vnd.flatpak.ref;

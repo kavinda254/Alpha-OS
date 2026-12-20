@@ -41,7 +41,7 @@ def stage(root, kind="installed"):
     schemas = root/"usr/share/glib-2.0/schemas"
     extension = root/"usr/share/gnome-shell/extensions/alpha-island@alpha-os"
     for folder, names in (
-        (app, ("experience.py", "engine.py")),
+        (app, ("experience.py", "engine.py", "files_bridge.py", "vault.py")),
         (extension, ("extension.js", "metadata.json")),
         (schemas, ("org.alpha.desktop.gschema.xml", "99_alpha_standard.gschema.override")),
     ):
@@ -53,11 +53,9 @@ def stage(root, kind="installed"):
             shutil.copyfile(src/name, target)
     (schemas/"gschemas.compiled").resolve().relative_to(root)
     subprocess.run(["glib-compile-schemas", str(schemas)], check=True)
-    mime_types = ("application/x-msdownload", "application/x-dosexec",
-                  "application/vnd.microsoft.portable-executable", "application/x-msi",
-                  "application/vnd.android.package-archive", "application/vnd.debian.binary-package",
-                  "application/x-deb", "application/vnd.appimage", "application/x-iso9660-appimage",
-                  "application/vnd.flatpak", "application/vnd.flatpak.ref")
+    fusion_source = Path(__file__).parent/"packaging/alpha-standard-fusion.desktop"
+    mime_types = next(line for line in fusion_source.read_text().splitlines()
+                      if line.startswith("MimeType=")).split("=", 1)[1].rstrip(";").split(";")
     service = units/"alpha-zram.service"
     service.unlink(missing_ok=True)
     shutil.copyfile(Path(__file__).parent/"power/alpha-zram.service", service)
@@ -74,7 +72,6 @@ def stage(root, kind="installed"):
             ("Spaces", "preferences-desktop-wallpaper"), ("Connect", "phone"),
             ("Shield", "security-high"), ("Recovery", "drive-harddisk"),
             ("Search", "system-search"), ("Themes", "preferences-desktop-theme"))),
-        ("fusion", "Fusion", "fusion.py %f", "application-x-executable"),
         ("apps", "App Center", "center.py apps", "system-software-install"),
         ("hardware", "Hardware Center", "center.py hardware", "computer"),
         ("desktop", "Desktop", "center.py desktop", "preferences-desktop"),
@@ -93,8 +90,14 @@ Categories=System;
 
 
     fusion = entries/"alpha-standard-fusion.desktop"
-    with fusion.open("a") as handle:
-        handle.write("MimeType=" + ";".join(mime_types) + ";\n")
+    fusion.unlink(missing_ok=True)
+    shutil.copyfile(fusion_source, fusion)
+    launcher = root/"usr/bin/alpha-fusion"
+    launcher.parent.resolve().relative_to(root)
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.unlink(missing_ok=True)
+    shutil.copyfile(app/"fusion.py", launcher)
+    launcher.chmod(0o755)
     defaults = root/"etc/xdg/mimeapps.list"
     defaults.resolve().relative_to(root)
     defaults.parent.mkdir(parents=True, exist_ok=True)
