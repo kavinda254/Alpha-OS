@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Photos
+GenericName=Image Viewer
+Comment=Browse and edit images
+Exec=alpha-photos %F
+TryExec=alpha-photos
+Icon=image-x-generic
+Terminal=false
+StartupNotify=true
+Categories=Graphics;Viewer;
+MimeType=image/jpeg;image/png;image/webp;image/gif;image/bmp;image/tiff;
+Keywords=Photo;Picture;Slideshow;Crop;Wallpaper;

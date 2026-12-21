@@ -2,6 +2,31 @@
 
 ## Current phase
 
+Phase 17 adds [standalone ALPHA Photos](native-apps/photos/README.md) with GTK4,
+Libadwaita, and the shared ALPHA design. It browses folders and image
+collections, with zoom, fullscreen, a slideshow, image information, rotation,
+crop, and brightness and contrast controls. It exports full-resolution PNG,
+JPEG and WebP files. A separate confirmed action can overwrite supported
+originals. Photos can apply the current edit as the light and dark GNOME
+wallpaper and integrates with ALPHA Files in both directions.
+
+- A serial background worker decodes images up to 48 megapixels. Previews are
+  capped at 2,560 pixels on either side, with a six-entry, 40 MiB LRU cache.
+  The next Standard build includes the standalone package and keeps existing
+  image associations. A standalone backend test browsed eight synthetic
+  48-megapixel JPEGs and exported a rotated, adjusted PNG under a 4 GiB
+  process address-space limit. The cache held 38 MiB and peak RSS was 803 MiB.
+- The standalone Debian build and all five image tests passed on Ubuntu
+  24.04. The packaged GTK smoke passed with Xvfb/Openbox. It covered browsing,
+  decode-error recovery, zoom, fullscreen, slideshow, crop, adjustments,
+  non-overwriting export, confirmed overwrite, and both GNOME wallpaper
+  settings. A separate packaged ALPHA Files check verified selection via
+  Show in ALPHA Files and launch via Open With.
+- All 36 Standard tests and the Standard desktop and classic native-app GTK
+  smokes passed. No ISO or installation was tested.
+
+## Previous checkpoints
+
 Phase 16 adds standalone ALPHA Terminal using GTK4, VTE, and the shared ALPHA
 window design. It provides tabs, resizable horizontal and vertical splits,
 independent shells, scrollback search, clipboard actions, configurable
@@ -23,8 +48,6 @@ open a folder in Terminal, and Terminal can open the active directory in Files.
   Ctrl+Alt+T, and the upstream XDG resolver selected its desktop entry.
 - Next, verify the shortcut, directory handoff and transparency in the target
   ALPHA OS GNOME Wayland session and profile several open tabs under 4 GB RAM.
-
-## Previous checkpoints
 
 Phase 15 replaces App Center with ALPHA Store using the shared GTK4 and
 Libadwaita design. Discover reads the configured Flatpak repositories' AppStream
@@ -310,6 +333,8 @@ motion.
 
 ## Next task
 
+Verify ALPHA Photos and GNOME wallpaper rendering in the target Wayland
+session. Measure browsing and full-resolution editing under a 4 GB RAM limit.
 Verify Phase 16 in the target GNOME Wayland session under a 4 GB RAM limit.
 Verify Phase 15 on the target GNOME Wayland desktop with live Fusion runtimes,
 then verify Phase 14 on the same desktop with physical hardware.

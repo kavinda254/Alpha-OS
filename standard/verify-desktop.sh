@@ -32,6 +32,11 @@ done
 for source in ../native-apps/terminal/{terminal,terminal_preferences}.py; do
   unsquashfs -cat verify.sq "usr/lib/alpha-terminal/${source##*/}" | cmp - "$source"
 done
+unsquashfs -cat verify.sq usr/bin/alpha-photos | cmp - ../native-apps/photos/packaging/alpha-photos
+unsquashfs -cat verify.sq usr/share/applications/org.alpha.Photos.desktop | cmp - ../native-apps/photos/packaging/org.alpha.Photos.desktop
+for source in ../native-apps/photos/{photos,photo_image}.py; do
+  unsquashfs -cat verify.sq "usr/lib/alpha-photos/${source##*/}" | cmp - "$source"
+done
 unsquashfs -cat verify.sq etc/xdg/xdg-terminals.list | sed -n '1p' | grep -Fx 'org.alpha.Terminal.desktop'
 for file in usr/bin/{timeshift-launcher,deja-dup,pkexec,flatpak,grub-script-check,gnome-extensions} usr/sbin/update-grub usr/share/gnome-shell/extensions/{alpha-motion@alpha-os/{extension,welcome},gsconnect@andyholmes.github.io/extension,dash-to-panel@jderose9.github.com/extension}.js; do
   grep -Fx "squashfs-root/$file" files.txt

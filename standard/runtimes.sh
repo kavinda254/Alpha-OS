@@ -36,9 +36,9 @@ apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
 apt-get -y --no-remove --no-install-recommends -o Dpkg::Options::=--force-confold install \
   wine wine64 wine32:i386 libwine:i386 fonts-wine libgl1:i386 libx11-6:i386 libfreetype6:i386 \
   libfuse2t64 fuse3 gdebi flatpak packagekit waydroid ufw gocryptfs qrencode \
-  /tmp/alpha-native-apps.deb /tmp/alpha-files.deb /tmp/alpha-fusion.deb /tmp/alpha-terminal.deb
-dpkg-query -W alpha-native-apps alpha-files alpha-fusion alpha-terminal
-rm /tmp/{alpha-native-apps,alpha-files,alpha-fusion,alpha-terminal}.deb
+  /tmp/alpha-native-apps.deb /tmp/alpha-files.deb /tmp/alpha-fusion.deb /tmp/alpha-terminal.deb /tmp/alpha-photos.deb
+dpkg-query -W alpha-native-apps alpha-files alpha-fusion alpha-terminal alpha-photos
+rm /tmp/{alpha-native-apps,alpha-files,alpha-fusion,alpha-terminal,alpha-photos}.deb
 apt-get check
 apt-get clean
 wine --version

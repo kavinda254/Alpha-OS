@@ -1,0 +1,11 @@
+Package: alpha-photos
+Version: 0.1.0
+Architecture: all
+Maintainer: Kavinda Dananjaya <166293518+kavinda254@users.noreply.github.com>
+Section: graphics
+Priority: optional
+Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, python3-pil (>= 10.1), gir1.2-gtk-4.0 (>= 4.10), gir1.2-adw-1 (>= 1.4), gir1.2-gdkpixbuf-2.0, gsettings-desktop-schemas
+Suggests: alpha-files
+Description: Native ALPHA OS photo viewer and editor
+ Browse local images, view slideshows, crop and adjust photos, and set
+ the desktop wallpaper from a lightweight GTK4 application.
