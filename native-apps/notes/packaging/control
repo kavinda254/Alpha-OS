@@ -1,0 +1,10 @@
+Package: alpha-notes
+Version: 0.1.0
+Architecture: all
+Maintainer: Kavinda Dananjaya <166293518+kavinda254@users.noreply.github.com>
+Section: editors
+Priority: optional
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.10), gir1.2-adw-1 (>= 1.4), gir1.2-gtksource-5, python3-markdown-it, fonts-noto-core
+Description: Native ALPHA OS text and Markdown editor
+ GTK4 and GtkSourceView editor with tabs, Markdown previews, search and
+ replace, automatic saving and recovery of unsaved notes.

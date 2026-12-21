@@ -16,6 +16,7 @@ bash ../native-apps/packaging/build.sh ../result/alpha-native-apps.deb
 bash ../native-apps/terminal/packaging/build.sh ../result/alpha-terminal.deb
 bash ../native-apps/photos/packaging/build.sh ../result/alpha-photos.deb
 bash ../native-apps/player/packaging/build.sh ../result/alpha-player.deb
+bash ../native-apps/notes/packaging/build.sh ../result/alpha-notes.deb
 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" bash ../native-apps/files/packaging/build.sh ../result/alpha-files.deb
 bash ../standard/packaging/build-fusion.sh ../result/alpha-fusion.deb
 bash ../standard/installer/compile.sh "$PWD/libalphaprogress.so"
@@ -29,7 +30,7 @@ for path in alpha/installed casper/filesystem; do
   [[ ! -e root ]]
   sudo unsquashfs -no-progress -d root "$image"
   if [[ $path == alpha/* ]]; then
-    sudo install -m644 ../result/{alpha-native-apps,alpha-files,alpha-fusion,alpha-terminal,alpha-photos,alpha-player}.deb -t root/tmp/
+    sudo install -m644 ../result/{alpha-native-apps,alpha-files,alpha-fusion,alpha-terminal,alpha-photos,alpha-player,alpha-notes}.deb -t root/tmp/
     sudo bash ../standard/runtimes.sh root ../result | tee ../result/runtimes.log
     sudo bash ../standard/android.sh root
   else

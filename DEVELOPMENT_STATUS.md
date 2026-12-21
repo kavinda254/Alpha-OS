@@ -2,6 +2,30 @@
 
 ## Current phase
 
+Phase 19 adds [standalone ALPHA Notes](native-apps/notes/README.md), a GTK4
+and GtkSourceView editor using the shared ALPHA design. It supports tabs,
+Markdown highlighting and preview, search and replace, syntax highlighting,
+line numbers, word count, light and dark themes, and configurable editor
+fonts. It preserves UTF-8 and BOM-marked UTF-16 and includes Sinhala font
+fallback.
+
+- Notes writes private recovery copies after edits and reopens them at
+  launch. Named files autosave after a pause. An external change blocks the
+  original save and leaves the draft available for **Save As**. Closing dirty
+  documents offers separate keep and discard choices. The next Standard build
+  stages the Debian package with existing default text associations in place.
+  The Standard package install list was also corrected and checked.
+- The independent Debian build and five tests passed on Ubuntu 24.04. The
+  packaged GTK smoke passed under Xvfb/Openbox with a 4 GiB per-process
+  address-space limit. It exercised tabs, Unicode search and replace, Sinhala
+  glyph coverage, Markdown rendering, editor preferences, autosave, external
+  file protection, and recovery of both named and untitled drafts after a
+  forced exit.
+- All 36 Standard checks and the Standard desktop and classic native-app GTK
+  smokes passed. ISO build and installation checks remain open.
+
+## Previous checkpoints
+
 Phase 18 adds [standalone ALPHA Player](native-apps/player/README.md) with GTK4,
 Libadwaita, the shared ALPHA design and GStreamer. It plays local music and
 video, manages M3U/M3U8 playlists, supports embedded and external subtitles,
@@ -24,8 +48,6 @@ media associations.
   through Island's menu.
 - All 36 Standard checks and the Standard desktop and classic native-app GTK
   smokes passed. ISO build and installation checks remain open.
-
-## Previous checkpoints
 
 Phase 17 adds [standalone ALPHA Photos](native-apps/photos/README.md) with GTK4,
 Libadwaita, and the shared ALPHA design. It browses folders and image
@@ -356,6 +378,8 @@ motion.
 
 ## Next task
 
+Verify Notes on the target GNOME Wayland desktop with the Sinhala input
+method, and profile editing several large documents under 4 GB RAM.
 Verify Player's hardware decoding, physical audio output, and Island
 picture-in-picture on the target GNOME Wayland desktop under 4 GB RAM.
 Verify ALPHA Photos and GNOME wallpaper rendering in the target Wayland

@@ -42,6 +42,11 @@ unsquashfs -cat verify.sq usr/share/applications/org.alpha.Player.desktop | cmp 
 for source in ../native-apps/player/{player,playback,library,mpris}.py; do
   unsquashfs -cat verify.sq "usr/lib/alpha-player/${source##*/}" | cmp - "$source"
 done
+unsquashfs -cat verify.sq usr/bin/alpha-notes | cmp - ../native-apps/notes/packaging/alpha-notes
+unsquashfs -cat verify.sq usr/share/applications/org.alpha.Notes.desktop | cmp - ../native-apps/notes/packaging/org.alpha.Notes.desktop
+for source in ../native-apps/notes/{notes,documents,markdown_preview}.py; do
+  unsquashfs -cat verify.sq "usr/lib/alpha-notes/${source##*/}" | cmp - "$source"
+done
 unsquashfs -cat verify.sq etc/xdg/xdg-terminals.list | sed -n '1p' | grep -Fx 'org.alpha.Terminal.desktop'
 for file in usr/bin/{timeshift-launcher,deja-dup,pkexec,flatpak,grub-script-check,gnome-extensions} usr/sbin/update-grub usr/share/gnome-shell/extensions/{alpha-motion@alpha-os/{extension,welcome},gsconnect@andyholmes.github.io/extension,dash-to-panel@jderose9.github.com/extension}.js; do
   grep -Fx "squashfs-root/$file" files.txt

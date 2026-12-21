@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Notes
+GenericName=Text Editor
+Comment=Write and edit notes, Markdown, and text files
+Exec=alpha-notes %F
+TryExec=alpha-notes
+Icon=accessories-text-editor
+Terminal=false
+StartupNotify=true
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;
+Keywords=Note;Markdown;Text;Editor;
