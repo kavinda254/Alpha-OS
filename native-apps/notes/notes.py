@@ -117,10 +117,19 @@ class Document:
                 setattr(self, name, 0)
 
     def paint_preview(self, spans):
-        buffer = self.preview.get_buffer()
-        buffer.set_text("")
+        # Populate a detached buffer so GTK lays out the preview only once.
+        buffer = Gtk.TextBuffer(tag_table=self.preview.get_buffer().get_tag_table())
+        buffer.set_text("".join(text for text, _tags in spans))
+        offset = 0
         for text, tags in spans:
-            buffer.insert_with_tags_by_name(buffer.get_end_iter(), text, *tags)
+            end = offset + len(text)
+            if tags:
+                start_iter = buffer.get_iter_at_offset(offset)
+                end_iter = buffer.get_iter_at_offset(end)
+                for tag in tags:
+                    buffer.apply_tag_by_name(tag, start_iter, end_iter)
+            offset = end
+        self.preview.set_buffer(buffer)
 
 
 class NotesWindow(Window):

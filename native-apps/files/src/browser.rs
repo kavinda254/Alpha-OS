@@ -581,7 +581,14 @@ impl Browser {
         let weak = Rc::downgrade(self);
         let source = enumerator.clone();
         let callback_cancel = cancel.clone();
-        enumerator.next_files_async(256, glib::Priority::DEFAULT, Some(&cancel), move |result| {
+        // Keep the first results and remote reads small. Bigger local batches
+        // reduce repeated filter, sort, and view updates in large directories.
+        let limit = if self.entries.n_items() > 0 && enumerator.container().is_native() {
+            1024
+        } else {
+            256
+        };
+        enumerator.next_files_async(limit, glib::Priority::DEFAULT, Some(&cancel), move |result| {
             let Some(browser) = weak.upgrade().filter(|_| !callback_cancel.is_cancelled()) else {
                 close(&source);
                 return;

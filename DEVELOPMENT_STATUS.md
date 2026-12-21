@@ -2,6 +2,24 @@
 
 ## Current phase
 
+Phase 20 profiled nine completed native applications in a disposable GNOME
+Wayland session with a 4 GiB memory cap and swap disabled. See the
+[integration and performance report](docs/native-apps/phase-20-performance.md)
+for per-app startup, memory, CPU, responsiveness, and memory-pressure results.
+
+- Files used a 40,001-entry directory and Monitor used hundreds of synthetic
+  processes. Files now publishes larger batches after the first results from
+  local folders. Photos requests aspect-aware JPEG previews, and Notes
+  prepares Markdown in a detached buffer before showing it. All nine
+  workloads finished under measured pressure with zero OOM kills.
+- All 36 Standard checks and targeted GTK regressions passed. GNOME checks
+  verified Super+E, Alt+Space, Ctrl+Alt+T, Monitor's opt-in Ctrl+Shift+Esc,
+  GIO associations and Island controls in a disposable profile. The target
+  GNOME version, physical-device tests, and installer and ISO checks remain
+  open.
+
+## Previous checkpoints
+
 Phase 19 adds [standalone ALPHA Notes](native-apps/notes/README.md), a GTK4
 and GtkSourceView editor using the shared ALPHA design. It supports tabs,
 Markdown highlighting and preview, search and replace, syntax highlighting,
@@ -23,8 +41,6 @@ fallback.
   forced exit.
 - All 36 Standard checks and the Standard desktop and classic native-app GTK
   smokes passed. ISO build and installation checks remain open.
-
-## Previous checkpoints
 
 Phase 18 adds [standalone ALPHA Player](native-apps/player/README.md) with GTK4,
 Libadwaita, the shared ALPHA design and GStreamer. It plays local music and
@@ -378,6 +394,8 @@ motion.
 
 ## Next task
 
+Repeat the Phase 20 check on an installed 4 GB ALPHA OS system with its
+supported GNOME Shell version, GPU acceleration, and physical devices.
 Verify Notes on the target GNOME Wayland desktop with the Sinhala input
 method, and profile editing several large documents under 4 GB RAM.
 Verify Player's hardware decoding, physical audio output, and Island

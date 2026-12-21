@@ -127,7 +127,10 @@ def decode(path, *, preview, expected=None):
                 image.seek(0)
             photo = Photo(dimensions, image.format, frames, stamp)
             if preview:
-                image.draft("RGB", (PREVIEW_EDGE, PREVIEW_EDGE))
+                # JPEG draft sizing is evaluated before EXIF rotation. Preserve
+                # the source aspect ratio so the decoder can use reduced IDCT.
+                scale = min(1, PREVIEW_EDGE / max(width, height))
+                image.draft("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
             ImageOps.exif_transpose(image, in_place=True)
             mode = "RGBA" if image.mode in ("LA", "PA", "RGBA") or "transparency" in image.info else "RGB"
             result = image.convert(mode)
