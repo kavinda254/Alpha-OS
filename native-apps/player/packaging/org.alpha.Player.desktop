@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ALPHA Player
+GenericName=Media Player
+Comment=Play videos, music and playlists
+Exec=alpha-player %F
+TryExec=alpha-player
+Icon=multimedia-player
+Terminal=false
+StartupNotify=true
+Categories=AudioVideo;Audio;Video;Player;
+MimeType=audio/flac;audio/mpeg;audio/ogg;audio/opus;audio/wav;audio/x-wav;audio/mp4;audio/webm;video/mp4;video/mpeg;video/ogg;video/webm;video/x-matroska;video/quicktime;audio/x-mpegurl;application/vnd.apple.mpegurl;
+Keywords=Media;Music;Movie;Subtitle;Playlist;

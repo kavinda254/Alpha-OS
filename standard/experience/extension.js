@@ -12,6 +12,10 @@ const launch = page => Gio.Subprocess.new(['/usr/bin/python3',
     '/usr/share/alpha-standard/experience.py', page], Gio.SubprocessFlags.NONE);
 const monitorId = 'org.alpha.Monitor.Native';
 const filesId = 'org.alpha.Files.Native';
+const playerId = 'org.alpha.Player';
+const playerBus = 'org.mpris.MediaPlayer2.alpha_player';
+const playerPath = '/org/mpris/MediaPlayer2';
+const mediaInterface = 'org.mpris.MediaPlayer2.Player';
 
 export default class Island extends Extension {
     enable() {
@@ -29,7 +33,10 @@ export default class Island extends Extension {
         this.filesLink.visible = false;
         for (const action of ['Previous', 'PlayPause', 'Next'])
             this.button.menu.addAction(action === 'PlayPause' ? 'Play / pause' : action,
-                () => launch(action));
+                () => this.playerCommand(action));
+        this.playerLink = this.button.menu.addAction('Open ALPHA Player', () => this.raisePlayer());
+        this.playerLink.visible = false;
+        this.pinnedVideos = new Map();
         this.button.menu.addAction('Activity preferences', () => launch('Spaces'));
         this.monitorLinks = [
             this.button.menu.addAction('Open ALPHA Monitor', () => this.launchMonitor(false)),
@@ -72,6 +79,11 @@ export default class Island extends Extension {
         watch(Gio.AppInfoMonitor.get(), 'changed', () => this.syncMonitor());
         this.connections.push([global.window_manager,
             global.window_manager.connect_after('map', (_, actor) => this.pinMonitor(actor.meta_window))]);
+        this.connections.push([global.window_manager,
+            global.window_manager.connect_after('map', (_, actor) => this.pinVideo(actor.meta_window))]);
+        for (const actor of global.get_window_actors())
+            this.pinVideo(actor.meta_window);
+        this.watchPlayer();
         this.syncMonitor();
         watch(this.settings, 'changed::spaces', () => this.switchSpace());
         watch(global.workspace_manager, 'active-workspace-changed', () => this.switchSpace());
@@ -217,6 +229,66 @@ export default class Island extends Extension {
         this.disconnectFilesActions();
     }
 
+    watchPlayer() {
+        const cancel = new Gio.Cancellable();
+        this.playerCancel = cancel;
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_AUTO_START,
+            null, playerBus, playerPath, mediaInterface, cancel, (_source, result) => {
+                try {
+                    const proxy = Gio.DBusProxy.new_for_bus_finish(result);
+                    if (this.playerCancel !== cancel || cancel.is_cancelled())
+                        return;
+                    this.player = proxy;
+                    for (const signal of ['notify::g-name-owner', 'g-properties-changed'])
+                        this.connections.push([proxy, proxy.connect(signal, () => this.refresh())]);
+                    this.refresh();
+                } catch (error) {
+                    if (!cancel.is_cancelled())
+                        console.warn(error.message);
+                }
+            });
+    }
+
+    playerStatus() {
+        return this.player?.get_name_owner()
+            ? this.player.get_cached_property('PlaybackStatus')?.deepUnpack() : null;
+    }
+
+    playerCommand(action) {
+        if (['Playing', 'Paused'].includes(this.playerStatus())) {
+            this.player.call(action, null, Gio.DBusCallFlags.NO_AUTO_START, 2000,
+                this.playerCancel, (proxy, result) => {
+                    try {
+                        proxy.call_finish(result);
+                    } catch (error) {
+                        if (this.playerCancel && !this.playerCancel.is_cancelled())
+                            console.warn(error.message);
+                    }
+                });
+        } else {
+            launch(action);
+        }
+    }
+
+    raisePlayer() {
+        if (!this.player?.get_name_owner())
+            return;
+        this.player.get_connection().call(playerBus, playerPath, 'org.mpris.MediaPlayer2',
+            'Raise', null, null, Gio.DBusCallFlags.NO_AUTO_START, 2000, this.playerCancel, null);
+    }
+
+    pinVideo(window) {
+        if (!window || window.is_above() || this.pinnedVideos.has(window) ||
+            window.get_title() !== 'ALPHA Player · Picture-in-Picture')
+            return;
+        const app = Shell.WindowTracker.get_default().get_window_app(window);
+        if (window.get_gtk_application_id() !== playerId && app?.get_id() !== `${playerId}.desktop`)
+            return;
+        window.make_above();
+        const id = window.connect('unmanaged', () => this.pinnedVideos.delete(window));
+        this.pinnedVideos.set(window, id);
+    }
+
     rememberWallpaper(key, variant) {
         const saved = this.settings.get_string('baseline');
         const uri = this.bg.get_string(key);
@@ -262,7 +334,13 @@ export default class Island extends Extension {
         const transfers = running + queued;
         this.filesLink.visible = transfers > 0 && this.filesActions?.has_action('show-transfers');
         const fileActivity = transfers > 0 ? `${transfers} file ${transfers === 1 ? 'transfer' : 'transfers'}` : '';
-        const info = this.settings.get_string('progress') || fileActivity || this.notice || this.profile()?.name || 'ALPHA';
+        const status = this.playerStatus();
+        const title = this.player?.get_cached_property('Metadata')
+            ?.lookup_value('xesam:title', null)?.deepUnpack().trim();
+        const media = title && status === 'Playing' ? title.slice(0, 30) : '';
+        this.playerLink.visible = Boolean(this.player?.get_name_owner());
+        const info = this.settings.get_string('progress') || fileActivity || this.notice || media ||
+            this.profile()?.name || 'ALPHA';
         this.label.text = 'α   ' + info + (battery > 0 ? '   ·   ' + Math.round(battery) + '%' : '');
     }
 
@@ -271,6 +349,13 @@ export default class Island extends Extension {
         Main.wm.removeKeybinding('open-files');
         this.stopFilesWatch();
         this.unpinMonitors();
+        this.playerCancel?.cancel();
+        this.playerCancel = null;
+        for (const [window, id] of this.pinnedVideos) {
+            window.disconnect(id);
+            window.unmake_above();
+        }
+        this.pinnedVideos.clear();
         this.cancel?.cancel();
         this.cancel = null;
         if (this.timer)
@@ -283,6 +368,7 @@ export default class Island extends Extension {
         this.button.destroy();
         this.monitorLinks = null;
         this.filesLink = null;
+        this.player = this.playerLink = null;
         this.power = null;
         const saved = this.settings.get_string('baseline');
         if (saved) {

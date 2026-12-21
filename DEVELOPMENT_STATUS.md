@@ -2,6 +2,31 @@
 
 ## Current phase
 
+Phase 18 adds [standalone ALPHA Player](native-apps/player/README.md) with GTK4,
+Libadwaita, the shared ALPHA design and GStreamer. It plays local music and
+video, manages M3U/M3U8 playlists, supports embedded and external subtitles,
+and provides seeking, speed, volume, fullscreen, a compact video window,
+resume and media information. MPRIS exposes transport and metadata. Island
+shows the playing title, controls playback and pins the compact video window
+on GNOME. The Standard build stages the package and keeps existing default
+media associations.
+
+- Player uses system GStreamer decoders and can force software decoding. The
+  package adds neither codec repositories nor bundled codecs or media.
+  A software decode of synthetic 4K VP8 produced 1920×1080 display frames
+  under a 4 GiB process address-space limit.
+- The standalone Debian build, three playlist and resume tests, and the
+  packaged GTK/GStreamer/MPRIS smoke passed on Ubuntu 24.04. The smoke used
+  synthetic CC0 VP8, Vorbis and subtitle fixtures and a timed test audio sink.
+  It covered subtitle rendering after seeking, persisted resume, and
+  fullscreen and compact video. An isolated GNOME Shell 46 X11 session showed
+  the playing title in Island, pinned picture-in-picture, and paused Player
+  through Island's menu.
+- All 36 Standard checks and the Standard desktop and classic native-app GTK
+  smokes passed. ISO build and installation checks remain open.
+
+## Previous checkpoints
+
 Phase 17 adds [standalone ALPHA Photos](native-apps/photos/README.md) with GTK4,
 Libadwaita, and the shared ALPHA design. It browses folders and image
 collections, with zoom, fullscreen, a slideshow, image information, rotation,
@@ -24,8 +49,6 @@ wallpaper and integrates with ALPHA Files in both directions.
   Show in ALPHA Files and launch via Open With.
 - All 36 Standard tests and the Standard desktop and classic native-app GTK
   smokes passed. No ISO or installation was tested.
-
-## Previous checkpoints
 
 Phase 16 adds standalone ALPHA Terminal using GTK4, VTE, and the shared ALPHA
 window design. It provides tabs, resizable horizontal and vertical splits,
@@ -333,6 +356,8 @@ motion.
 
 ## Next task
 
+Verify Player's hardware decoding, physical audio output, and Island
+picture-in-picture on the target GNOME Wayland desktop under 4 GB RAM.
 Verify ALPHA Photos and GNOME wallpaper rendering in the target Wayland
 session. Measure browsing and full-resolution editing under a 4 GB RAM limit.
 Verify Phase 16 in the target GNOME Wayland session under a 4 GB RAM limit.
