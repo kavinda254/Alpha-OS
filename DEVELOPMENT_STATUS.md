@@ -2,6 +2,19 @@
 
 ## Current phase
 
+Phase 21 integrates the nine native apps profiled in Phase 20. Standard
+already staged Files, Settings, Store, Terminal, Photos, Player, Notes and
+Fusion. This phase adds the standalone Monitor package alongside the classic
+fallback and verifies Monitor's installed binary, desktop entry and icon.
+The runner installs GNOME's Night Light schema for the Settings smoke that
+stopped the previous candidate run.
+
+Next, build the candidate and verify the actual ISO, Try ALPHA OS, Calamares,
+and a disk-only restart in a throwaway 4 GiB VM. Verify applications on the
+installed desktop and preserve VM screenshots and test results with the ISO.
+
+## Final ISO preflight checkpoint
+
 The final ISO preflight reviewed the 26 outgoing commits and eight untracked
 files. A credential-pattern scan of the outgoing patches and remaining files
 found no matches. Settings now checks GNOME shortcut conflicts, and the

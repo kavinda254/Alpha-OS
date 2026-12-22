@@ -26,6 +26,12 @@ unsquashfs -ls verify.sq > files.txt
 for file in usr/bin/alpha-files usr/bin/alpha-fusion usr/bin/alpha-terminal usr/share/applications/org.alpha.Files.Native.desktop usr/share/applications/org.alpha.Terminal.desktop usr/share/icons/hicolor/256x256/apps/org.alpha.Files.Native.png; do
   unsquashfs -ls verify.sq "$file" | grep -Fx "squashfs-root/$file"
 done
+unsquashfs -cat verify.sq usr/share/applications/org.alpha.Monitor.Native.desktop | cmp - ../native-apps/monitor/packaging/org.alpha.Monitor.Native.desktop
+unsquashfs -cat verify.sq usr/share/icons/hicolor/scalable/apps/org.alpha.Monitor.Native.svg | cmp - ../native-apps/monitor/packaging/org.alpha.Monitor.Native.svg
+mkdir -p monitor-package
+dpkg-deb --fsys-tarfile alpha-monitor.deb | tar -x -C monitor-package ./usr/bin/alpha-monitor
+unsquashfs -cat verify.sq usr/bin/alpha-monitor | cmp - monitor-package/usr/bin/alpha-monitor
+echo 'Verified standalone ALPHA Monitor executable, desktop entry and icon'
 for file in share/applications/gnome-background-panel.desktop bin/alpha-background-settings bin/alpha-terminal-default; do
   unsquashfs -cat verify.sq "usr/local/$file" | cmp - "$src/${file##*/}"
 done

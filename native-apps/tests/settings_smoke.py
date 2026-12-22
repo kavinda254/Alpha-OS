@@ -38,6 +38,7 @@ session_bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 def change_switch(window, page, title, schema, key):
     window.show_section(page)
     backend = settings(schema)
+    assert backend is not None, f"Missing GSettings schema: {schema}.{key}"
     old = backend.get_boolean(key)
     switch = control(window, title)
     assert switch.get_active() == old, title
