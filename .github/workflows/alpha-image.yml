@@ -59,7 +59,11 @@ jobs:
           export CARGO_BUILD_JOBS=2
           cargo test --locked --manifest-path native-apps/files/Cargo.toml
           bash native-apps/files/tests/smoke.sh file_operations_smoke
-          cargo test --locked --manifest-path native-apps/monitor/Cargo.toml
+          # The runner service is in system.slice, where Monitor protects even user-owned processes.
+          sudo systemd-run --wait --pipe --collect --slice=alpha-ci.slice \
+            --uid="$(id -u)" --gid="$(id -g)" --working-directory="$PWD" \
+            --setenv="HOME=$HOME" --setenv="RUSTC=$RUSTC" --setenv="CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS" \
+            "$CARGO" test --locked --manifest-path native-apps/monitor/Cargo.toml
           bash native-apps/monitor/tests/smoke.sh
           packages=$(mktemp -d)
           bash native-apps/files/packaging/build.sh "$packages/alpha-files.deb"
