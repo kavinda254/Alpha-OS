@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 install -Dm644 control "$root/DEBIAN/control"
-install -Dm644 ../alpha-native/{design,files,metrics,monitor,settings,settings_backend,storage,store,store_backend}.py \
+install -Dm644 ../alpha-native/{design,files,metrics,monitor,settings,settings_backend,shortcuts,storage,store,store_backend}.py \
   ../../standard/tools/fusion.py -t "$root/usr/lib/alpha-native/"
 desktop-file-validate desktop/*.desktop
 install -Dm644 desktop/*.desktop -t "$root/usr/share/applications/"

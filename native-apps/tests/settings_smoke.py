@@ -186,6 +186,18 @@ shortcut_dialog().response("disable")
 iterate_until(lambda: settings(ALPHA).get_strv("open-files") == [])
 shortcut_dialog().response("reset")
 iterate_until(lambda: settings(ALPHA).get_strv("open-files") == ["<Super>e"])
+wm = settings("org.gnome.desktop.wm.keybindings")
+assert wm.set_strv("activate-window-menu", ["<Control>k"])
+dialog = shortcut_dialog()
+keys = next(controller for controller in dialog.observe_controllers()
+            if isinstance(controller, Gtk.EventControllerKey)
+            and controller.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE)
+assert keys.emit("key-pressed", Gdk.KEY_k, 0, Gdk.ModifierType.CONTROL_MASK)
+dialog.response("save")
+iterate_until(lambda: any(isinstance(item, Adw.MessageDialog)
+                          and item.get_heading() == "Shortcut already assigned"
+                          for item in Gtk.Window.list_toplevels()))
+assert settings(ALPHA).get_strv("open-files") == ["<Super>e"]
 
 default_handlers(window)
 wallpaper_check()

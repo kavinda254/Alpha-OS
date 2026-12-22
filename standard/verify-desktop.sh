@@ -11,7 +11,7 @@ for file in "$app"/{engine,experience}.py "$ext"/alpha-island@alpha-os/{extensio
   cmp "$file" "$src/${file##*/}"
   echo "Verified $file"
 done
-for source in ../native-apps/alpha-native/{design,files,metrics,monitor,settings,settings_backend,storage,store,store_backend}.py; do
+for source in ../native-apps/alpha-native/{design,files,metrics,monitor,settings,settings_backend,shortcuts,storage,store,store_backend}.py; do
   unsquashfs -cat verify.sq "usr/lib/alpha-native/${source##*/}" | cmp - "$source"
   echo "Verified $source"
 done

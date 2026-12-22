@@ -7,6 +7,7 @@ import shutil
 from design import Adw, Gdk, Gio, GLib, Gtk, Window, choose, work
 from settings_backend import (ALPHA, BLUETOOTH, INTERFACE, WIFI, desktop_app,
                               radio_value, set_radio, set_wallpaper, settings)
+from shortcuts import conflicts
 
 SECTIONS = (
     ("appearance", "Appearance", "preferences-desktop-wallpaper"),
@@ -323,11 +324,10 @@ class Settings(Window):
                 return
             if response in ("save", "reset"):
                 bindings = [selected] if response == "save" else backend.get_default_value(key).unpack()
-                accelerators = {Gtk.accelerator_parse(binding) for binding in bindings}
-                for other, name in SHORTCUTS:
-                    if other != key and accelerators.intersection(map(Gtk.accelerator_parse, backend.get_strv(other))):
-                        choose(self, "Shortcut already assigned", name)
-                        return
+                occupied = {owner for binding in bindings for owner in conflicts(binding, ignore=(ALPHA, key))}
+                if occupied:
+                    choose(self, "Shortcut already assigned", "\n".join(sorted(occupied)))
+                    return
             if response == "reset":
                 backend.reset(key)
             elif response == "disable" or (response == "save" and selected):
