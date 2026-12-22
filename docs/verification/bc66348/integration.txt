@@ -1,0 +1,70 @@
+ALPHA-OS-Standard-2.0-amd64.iso 3936296960 bytes
+squashfs-root/usr/bin/wine
+squashfs-root/usr/bin/wine32
+squashfs-root/usr/bin/waydroid
+squashfs-root/usr/bin/gdebi-gtk
+squashfs-root/usr/bin/flatpak
+squashfs-root/usr/sbin/ufw
+squashfs-root/usr/share/waydroid-extra/images/system.img
+squashfs-root/usr/share/waydroid-extra/images/vendor.img
+Parallel unsquashfs: Using 4 processors
+180 inodes (180 blocks) to write
+
+
+created 180 files
+created 9 directories
+created 0 symlinks
+created 0 devices
+created 0 fifos
+created 0 sockets
+created 0 hardlinks
+Verified desktop/usr/share/alpha-standard/engine.py
+Verified desktop/usr/share/alpha-standard/experience.py
+Verified desktop/usr/share/gnome-shell/extensions/alpha-island@alpha-os/extension.js
+Verified desktop/usr/share/gnome-shell/extensions/alpha-island@alpha-os/metadata.json
+Verified desktop/usr/share/glib-2.0/schemas/org.alpha.desktop.gschema.xml
+Verified desktop/usr/share/glib-2.0/schemas/99_alpha_standard.gschema.override
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Island
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Motion
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Spaces
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Connect
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Shield
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Recovery
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Search
+Exec=/usr/bin/python3 /usr/share/alpha-standard/experience.py Themes
+squashfs-root/usr/bin/timeshift-launcher
+squashfs-root/usr/bin/deja-dup
+squashfs-root/usr/bin/pkexec
+squashfs-root/usr/bin/flatpak
+squashfs-root/usr/bin/grub-script-check
+squashfs-root/usr/bin/gnome-extensions
+squashfs-root/usr/sbin/update-grub
+squashfs-root/usr/share/gnome-shell/extensions/alpha-motion@alpha-os/extension.js
+squashfs-root/usr/share/gnome-shell/extensions/alpha-motion@alpha-os/welcome.js
+squashfs-root/usr/share/gnome-shell/extensions/gsconnect@andyholmes.github.io/extension.js
+squashfs-root/usr/share/gnome-shell/extensions/dash-to-panel@jderose9.github.com/extension.js
+
+(gui_test.py:9511): dbind-WARNING **: 07:13:13.962: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+
+(gui_test.py:9511): Gtk-WARNING **: 07:13:14.077: Could not load a pixbuf from /org/gtk/libgtk/theme/Adwaita/assets/check-symbolic.svg.
+This may indicate that pixbuf loaders or the mime database could not be found.
+Island 560 446
+Motion 560 321
+Spaces 560 600
+Connect 560 480
+Shield 560 491
+Recovery 560 716
+Search 560 455
+Themes 560 520
+Verified ../standard/tools/center.py
+Verified ../standard/tools/fusion.py
+Verified ../standard/tools/inspect_alpha.py
+Verified ../standard/power/alpha_power.py
+Verified ../standard/power/zram.py
+Exec=/usr/bin/python3 /usr/share/alpha-standard/center.py apps
+Exec=/usr/bin/python3 /usr/share/alpha-standard/center.py hardware
+Exec=/usr/bin/python3 /usr/share/alpha-standard/fusion.py %f
+Exec=/usr/bin/python3 /usr/share/alpha-standard/center.py desktop
+Exec=/usr/bin/python3 /usr/share/alpha-standard/alpha_power.py
+        timeout 60 plymouth watch-keystroke > /dev/null || true
+        timeout 60 sh -c 'read x' < /dev/console || true

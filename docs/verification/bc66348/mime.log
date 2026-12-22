@@ -1,0 +1,27 @@
+application/x-msdownload
+Default application for “application/x-msdownload”: alpha-standard-fusion.desktop
+application/x-msi
+Default application for “application/x-msi”: alpha-standard-fusion.desktop
+application/vnd.android.package-archive
+Default application for “application/vnd.android.package-archive”: alpha-standard-fusion.desktop
+application/vnd.debian.binary-package
+Default application for “application/vnd.debian.binary-package”: alpha-standard-fusion.desktop
+application/vnd.appimage
+Default application for “application/vnd.appimage”: alpha-standard-fusion.desktop
+application/vnd.flatpak
+Default application for “application/vnd.flatpak”: alpha-standard-fusion.desktop
+application/vnd.flatpak.ref
+Default application for “application/vnd.flatpak.ref”: alpha-standard-fusion.desktop
+/usr/bin/wine
+/usr/bin/wine32
+/usr/bin/wine64
+/usr/bin/waydroid
+/usr/bin/flatpak
+/usr/bin/gdebi-gtk
+/usr/sbin/ufw
+CONFIG_IA32_EMULATION=y
+# CONFIG_IA32_EMULATION_DEFAULT_DISABLED is not set
+CONFIG_ANDROID_BINDER_IPC=m
+# CONFIG_ANDROID_BINDER_IPC_RUST is not set
+CONFIG_ANDROID_BINDERFS=m
+CONFIG_ANDROID_BINDER_DEVICES=""
