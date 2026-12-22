@@ -1,9 +1,13 @@
 name: ALPHA Standard 2.0 candidate
 on:
   workflow_dispatch:
+    inputs:
+      verified_sha:
+        description: Full SHA verified on standard-2.0-development
+        required: true
+        type: string
   push:
-    branches: [standard-2.0-development]
-    paths: ['native-apps/**', 'standard/**', '.github/workflows/alpha-image.yml']
+    tags: ['standard-iso-*']
 permissions:
   contents: read
 jobs:
@@ -15,8 +19,18 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            VERIFIED_SHA=${GITHUB_REF_NAME#standard-iso-}
+          fi
+          [[ "$VERIFIED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$VERIFIED_SHA" ]]
+          branch=refs/heads/standard-2.0-development
+          remote=$(git ls-remote --exit-code origin "$branch" | cut -f1)
+          [[ "$remote" == "$VERIFIED_SHA" ]]
           df -h .
           (( $(df -PB1 . | awk 'NR==2{print $4}') >= 43*1024**3 ))
+        env:
+          VERIFIED_SHA: ${{ inputs.verified_sha }}
       - uses: actions/checkout@v4
         with:
           ref: 7f0ffb64aade9b71e3e7699ddd67632341ac9518
@@ -26,11 +40,19 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y qt6-base-dev qt6-declarative-dev unrar xorriso squashfs-tools qemu-system-x86 ovmf grub-pc-bin tesseract-ocr desktop-file-utils python3-gi gir1.2-gtk-3.0 xvfb xauth dbus-x11 python3-gi-cairo python3-psutil gir1.2-adw-1 gir1.2-vte-3.91 libgtk-4-dev libadwaita-1-dev libarchive13t64 libvte-2.91-gtk4-0 dpkg-dev gvfs gvfs-backends openbox xdotool
+          sudo apt-get install -y gir1.2-flatpak-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gtksource-5 \
+            flatpak fonts-noto-core gsettings-desktop-schemas gstreamer1.0-plugins-good \
+            libgtk-3-bin python3-markdown-it python3-pil
           rustup toolchain install 1.85.1 --profile minimal
           rustup default 1.85.1
           bash standard/test.sh
           bash native-apps/tests/smoke.sh
           xvfb-run -a /usr/bin/python3 -B standard/smoke.py
+          bash native-apps/tests/settings-smoke.sh
+          bash native-apps/tests/store-smoke.sh
+          for app in terminal photos player notes; do
+            bash "native-apps/$app/tests/smoke.sh"
+          done
           export CARGO_BUILD_JOBS=2
           cargo test --locked --manifest-path native-apps/files/Cargo.toml
           bash native-apps/files/tests/smoke.sh file_operations_smoke

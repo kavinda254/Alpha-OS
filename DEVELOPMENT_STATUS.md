@@ -2,6 +2,25 @@
 
 ## Current phase
 
+The final ISO preflight reviewed the 26 outgoing commits and eight untracked
+files. A credential-pattern scan of the outgoing patches and remaining files
+found no matches. Settings now checks GNOME shortcut conflicts, and the
+native package and ISO payload verifier both include `shortcuts.py`.
+
+- All 36 Standard tests and the Standard, classic native-app, Settings, Store,
+  Terminal, Photos, Player and Notes GTK smokes passed on Ubuntu 24.04 under
+  Xvfb where applicable. The Noble runner package list passed APT resolution
+  and the workflow's YAML and Bash steps passed syntax checks.
+- The [bc66348 reports](docs/verification/bc66348/) record the earlier payload,
+  package inventories, runtime setup, MIME checks and test-app checksums.
+  They describe [the bc66348 build](https://github.com/kavinda254/Alpha-OS/actions/runs/50244131297).
+- The workflow checks the development branch SHA and runner disk space before
+  building from a fresh checkout. Next, verify the candidate's checksum,
+  installed payload and BIOS/UEFI menus in Actions. A complete installation
+  and reboot remain outstanding.
+
+## Phase 20 checkpoint
+
 Phase 20 profiled nine completed native applications in a disposable GNOME
 Wayland session with a 4 GiB memory cap and swap disabled. See the
 [integration and performance report](docs/native-apps/phase-20-performance.md)
