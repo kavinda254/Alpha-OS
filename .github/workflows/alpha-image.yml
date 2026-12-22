@@ -45,6 +45,9 @@ jobs:
             libgtk-3-bin python3-markdown-it python3-pil
           rustup toolchain install 1.85.1 --profile minimal
           rustup default 1.85.1
+          # Desktop fixtures use a temporary HOME, so resolve tools before entering them.
+          export CARGO="$(rustup which cargo)"
+          export RUSTC="$(rustup which rustc)"
           bash standard/test.sh
           bash native-apps/tests/smoke.sh
           xvfb-run -a /usr/bin/python3 -B standard/smoke.py
